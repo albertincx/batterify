@@ -26,11 +26,6 @@
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="History" />
-
-        <com.google.android.material.tabs.TabItem
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
             android:text="Installed" />
     </com.google.android.material.tabs.TabLayout>
 
@@ -54,16 +49,6 @@
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_weight="1" />
-
-        <Button
-            android:id="@+id/overlay_button"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="4dp"
-            android:text="Float Off"
-            android:textColor="?attr/colorError"
-            android:textSize="11sp" />
 
         <Button
             android:id="@+id/usage_stats_button"
@@ -160,6 +145,15 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
             android:text="Refresh"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/lists_button"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:text="Lists"
             android:textSize="12sp" />
 
         <Button

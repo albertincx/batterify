@@ -17,7 +17,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.appsapp.FreezeAccessibilityService
 import com.example.appsapp.FreezeStatusObserver
-import com.example.appsapp.FloatingButtonService
 import com.example.appsapp.RunningPackageHelper
 import com.example.appsapp.R
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -33,9 +32,9 @@ class RunningPackagesFragment : Fragment() {
     private lateinit var refreshButton: Button
     private lateinit var freezeButton: Button
     private lateinit var copyButton: Button
+    private lateinit var listsButton: Button
     private lateinit var accessibilityButton: Button
     private lateinit var usageStatsButton: Button
-    private lateinit var overlayButton: Button
     private lateinit var selectAllCheckBox: CheckBox
     private lateinit var selectActiveCheckBox: CheckBox
     private lateinit var tabLayout: TabLayout
@@ -55,14 +54,18 @@ class RunningPackagesFragment : Fragment() {
         refreshButton = root.findViewById(R.id.refresh_button)
         freezeButton = root.findViewById(R.id.freeze_button)
         copyButton = root.findViewById(R.id.copy_selected_button)
+        listsButton = root.findViewById(R.id.lists_button)
         accessibilityButton = root.findViewById(R.id.accessibility_button)
         usageStatsButton = root.findViewById(R.id.usage_stats_button)
-        overlayButton = root.findViewById(R.id.overlay_button)
         selectAllCheckBox = root.findViewById(R.id.selectAllCheckBox)
         selectActiveCheckBox = root.findViewById(R.id.selectActiveCheckBox)
         tabLayout = root.findViewById(R.id.tabLayout)
         filterEditText = root.findViewById(R.id.filterEditText)
         filterButton = root.findViewById(R.id.filter_button)
+
+        listsButton.setOnClickListener {
+            com.example.appsapp.AppListDialogHelper.showAppListsManagerDialog(requireContext())
+        }
 
         recyclerView.layoutManager = LinearLayoutManager(context)
 
@@ -81,25 +84,6 @@ class RunningPackagesFragment : Fragment() {
 
         filterButton.setOnClickListener {
             applyCurrentFilter()
-        }
-
-        overlayButton.setOnClickListener {
-            val ctx = requireContext()
-            if (!FloatingButtonService.isOverlayPermissionGranted(ctx)) {
-                Toast.makeText(ctx, "Grant Overlay permission for floating button", Toast.LENGTH_LONG).show()
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    android.net.Uri.parse("package:${ctx.packageName}")
-                )
-                startActivity(intent)
-            } else {
-                if (FloatingButtonService.isRunning(ctx)) {
-                    FloatingButtonService.stopService(ctx)
-                } else {
-                    FloatingButtonService.startService(ctx)
-                }
-                updatePermissionStatuses()
-            }
         }
 
         accessibilityButton.setOnClickListener {
@@ -131,28 +115,16 @@ class RunningPackagesFragment : Fragment() {
                     adapter.updateFilter(position)
                     updateSelectActiveVisibility()
                     
-                    // Show filter for all tabs except history
                     val filterLayout = root.findViewById<View>(R.id.filter_layout)
-                    if (position == 2) { // History
-                        filterLayout.visibility = View.GONE
-                    } else {
-                        filterLayout.visibility = View.VISIBLE
-                        // Load saved filter for this tab
-                        val savedFilter = getSavedFilterForTab(position)
-                        filterEditText.setText(savedFilter)
-                        adapter.setFilter(savedFilter)
-                    }
+                    filterLayout.visibility = View.VISIBLE
+                    val savedFilter = getSavedFilterForTab(position)
+                    filterEditText.setText(savedFilter)
+                    adapter.setFilter(savedFilter)
 
-                    // Specific logic for History vs Others
-                    if (position == 2) { // History
-                        root.findViewById<View>(R.id.controls_layout).visibility = View.GONE
-                        root.findViewById<View>(R.id.bottom_buttons).visibility = View.GONE
-                    } else {
-                        root.findViewById<View>(R.id.controls_layout).visibility = View.VISIBLE
-                        root.findViewById<View>(R.id.bottom_buttons).visibility = View.VISIBLE
-                        if (position == 1 || position == 3) { // Hidden or Installed
-                            loadAllUserPackages()
-                        }
+                    root.findViewById<View>(R.id.controls_layout).visibility = View.VISIBLE
+                    root.findViewById<View>(R.id.bottom_buttons).visibility = View.VISIBLE
+                    if (position == 1 || position == 2) { // Hidden or Installed
+                        loadAllUserPackages()
                     }
                     updateFreezeButtonVisibility()
                 }
@@ -231,19 +203,6 @@ class RunningPackagesFragment : Fragment() {
             usageStatsButton.text = "Stats Off"
             usageStatsButton.setTextColor(resources.getColor(android.R.color.holo_red_dark, null))
         }
-
-        val overlayPermission = FloatingButtonService.isOverlayPermissionGranted(requireContext())
-        val overlayRunning = FloatingButtonService.isRunning(requireContext())
-        if (overlayRunning) {
-            overlayButton.text = "Float On"
-            overlayButton.setTextColor(resources.getColor(android.R.color.holo_green_dark, null))
-        } else if (overlayPermission) {
-            overlayButton.text = "Float Off"
-            overlayButton.setTextColor(resources.getColor(android.R.color.holo_red_dark, null))
-        } else {
-            overlayButton.text = "Float Perm"
-            overlayButton.setTextColor(resources.getColor(android.R.color.holo_red_dark, null))
-        }
     }
 
     private fun loadRunningPackages() {
@@ -276,7 +235,7 @@ class RunningPackagesFragment : Fragment() {
         updateSelectActiveVisibility()
         updateFreezeButtonVisibility()
         
-        if (currentTab == 1 || currentTab == 3) {
+        if (currentTab == 1 || currentTab == 2) {
             loadAllUserPackages()
         }
 

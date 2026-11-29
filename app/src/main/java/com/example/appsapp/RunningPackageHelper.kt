@@ -34,18 +34,18 @@ class RunningPackageHelper {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
                     val endTime = System.currentTimeMillis()
-                    val startTime = endTime - 24 * 60 * 60 * 1000 // Last 24 hours
-                    val usageStatsList = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startTime, endTime)
+                    val startTime = endTime - 7 * 24 * 60 * 60 * 1000L // Last 7 days
+                    val usageStatsList = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_BEST, startTime, endTime)
                     
                     // Get the most recently used packages
                     val mostRecentStats = usageStatsList
-                        .groupBy { it.packageName }
-                        .map { entry -> 
+                        ?.groupBy { it.packageName }
+                        ?.map { entry -> 
                             entry.value.maxByOrNull { it.lastTimeUsed } 
                         }
-                        .filterNotNull()
-                        .sortedByDescending { it.lastTimeUsed }
-                        .take(50) // Take the 50 most recently used apps
+                        ?.filterNotNull()
+                        ?.sortedByDescending { it.lastTimeUsed }
+                        ?.take(50) ?: emptyList()
                     
                     mostRecentStats.forEach { usageStat ->
                         if (!isSystemPackage(usageStat.packageName, context.packageName)) {
@@ -60,7 +60,7 @@ class RunningPackageHelper {
                                     isVisible = true,
                                     isSelected = !isFrozen && isHidden && hiddenMarkedPackages.contains(usageStat.packageName),
                                     isFrozen = isFrozen,
-                                    frozenTimestamp = if (isFrozen) 1L else 0L, // Placeholder for existing frozen apps
+                                    frozenTimestamp = if (isFrozen) 1L else 0L,
                                     isHidden = isHidden,
                                     lastTimeUsed = usageStat.lastTimeUsed
                                 )
@@ -117,11 +117,12 @@ class RunningPackageHelper {
             return runningPackages.distinctBy { it.packageName }
                 .sortedWith(Comparator { p1, p2 ->
                     if (p1.isFrozen != p2.isFrozen) {
-                        p1.isFrozen.compareTo(p2.isFrozen) // Running (false/0) first
+                        p1.isFrozen.compareTo(p2.isFrozen)
                     } else if (p1.isFrozen) {
-                        p2.frozenTimestamp.compareTo(p1.frozenTimestamp) // Recently frozen first
+                        val freezeCompare = p2.frozenTimestamp.compareTo(p1.frozenTimestamp)
+                        if (freezeCompare != 0) freezeCompare else p1.appName.compareTo(p2.appName, ignoreCase = true)
                     } else {
-                        val timeCompare = p2.lastTimeUsed.compareTo(p1.lastTimeUsed) // Newest running first
+                        val timeCompare = p2.lastTimeUsed.compareTo(p1.lastTimeUsed)
                         if (timeCompare != 0) timeCompare else p1.appName.compareTo(p2.appName, ignoreCase = true)
                     }
                 })

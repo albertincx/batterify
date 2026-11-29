@@ -16,7 +16,6 @@ import android.content.ClipboardManager
 import android.content.ClipData
 import android.widget.Toast
 import com.example.appsapp.HistoryHelper
-import com.example.appsapp.HistoryItem
 
 class RunningPackagesAdapter(
     private val context: Context,
@@ -27,9 +26,10 @@ class RunningPackagesAdapter(
     private val onSelectionChanged: () -> Unit
 ) : RecyclerView.Adapter<RunningPackagesAdapter.RunningPackageViewHolder>() {
 
-    private var filteredPackages: List<Any> = emptyList()
-    private var currentMode: Int = 0 // 0: All, 1: Hidden, 2: History, 3: Installed
+    private var filteredPackages: List<RunningPackage> = emptyList()
+    private var currentMode: Int = 0 // 0: All, 1: Hidden, 2: Installed
     private var filterPattern: Regex? = null
+    private var showClosedAndHidden: Boolean = false
 
     init {
         updateFilter(0)
@@ -37,7 +37,7 @@ class RunningPackagesAdapter(
 
     fun setUserPackages(packages: List<RunningPackage>) {
         allUserPackages = packages.toMutableList()
-        if (currentMode == 1 || currentMode == 3) {
+        if (currentMode == 1 || currentMode == 2) {
             updateFilter(currentMode)
         }
     }
@@ -53,28 +53,29 @@ class RunningPackagesAdapter(
 
     fun updateFilter(mode: Int) {
         currentMode = mode
+        val prefs = context.getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE)
+        showClosedAndHidden = prefs.getBoolean("show_closed_hidden", false)
+
         val baseList = when (mode) {
-            0 -> allPackages.filter { !it.isHidden }
+            0 -> if (showClosedAndHidden) {
+                allPackages
+            } else {
+                allPackages.filter { !it.isFrozen && !it.isHidden }
+            }
             1 -> {
                 // Show all hidden apps (from both running and full list)
                 val hiddenInRunning = allPackages.filter { it.isHidden }
                 val hiddenInUser = allUserPackages.filter { it.isHidden }
                 (hiddenInRunning + hiddenInUser).distinctBy { it.packageName }
             }
-            2 -> HistoryHelper.getHistory(context)
-            3 -> allUserPackages.filter { !it.isHidden }
+            2 -> allUserPackages.filter { !it.isHidden }
             else -> emptyList()
         }
 
-        filteredPackages = if (filterPattern != null && mode != 2) {
+        filteredPackages = if (filterPattern != null) {
             baseList.filter { item ->
-                if (item is RunningPackage) {
-                    // Exclude if matches
-                    !(filterPattern!!.containsMatchIn(item.packageName) || 
-                      filterPattern!!.containsMatchIn(item.appName))
-                } else {
-                    true
-                }
+                !(filterPattern!!.containsMatchIn(item.packageName) || 
+                  filterPattern!!.containsMatchIn(item.appName))
             }
         } else {
             baseList
@@ -97,12 +98,7 @@ class RunningPackagesAdapter(
 
     override fun onBindViewHolder(holder: RunningPackageViewHolder, position: Int) {
         val item = filteredPackages[position]
-        
-        if (item is RunningPackage) {
-            bindRunningPackage(holder, item)
-        } else if (item is HistoryItem) {
-            bindHistoryItem(holder, item)
-        }
+        bindRunningPackage(holder, item)
     }
 
     private fun bindRunningPackage(holder: RunningPackageViewHolder, runningPackage: RunningPackage) {
@@ -157,18 +153,6 @@ class RunningPackagesAdapter(
         }
     }
 
-    private fun bindHistoryItem(holder: RunningPackageViewHolder, historyItem: HistoryItem) {
-        holder.packageCheckBox.visibility = View.GONE
-        holder.appNameTextView.text = historyItem.appName
-        holder.packageNameTextView.text = historyItem.packageName
-        holder.itemView.alpha = 1.0f
-        holder.itemView.setOnClickListener(null)
-        
-        holder.menuButton.setOnClickListener { view ->
-            showHistoryPopupMenu(view, historyItem)
-        }
-    }
-
     private fun showPopupMenu(view: View, runningPackage: RunningPackage) {
         val popup = PopupMenu(context, view)
         
@@ -182,6 +166,7 @@ class RunningPackagesAdapter(
         
         popup.menu.add(0, 3, 2, "Info")
         popup.menu.add(0, 4, 3, "Copy Package")
+        popup.menu.add(0, 5, 4, "Add to list...")
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -219,26 +204,10 @@ class RunningPackagesAdapter(
                     copyToClipboard(runningPackage.packageName)
                     true
                 }
-                else -> false
-            }
-        }
-        popup.show()
-    }
-
-    private fun showHistoryPopupMenu(view: View, historyItem: HistoryItem) {
-        val popup = PopupMenu(context, view)
-        popup.menu.add(0, 1, 0, "Copy Package")
-        popup.menu.add(0, 2, 1, "Info")
-
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> {
-                    copyToClipboard(historyItem.packageName)
-                    true
-                }
-                2 -> {
-                    val rp = RunningPackage(historyItem.packageName, historyItem.packageName, 0, historyItem.appName)
-                    onInfoClick(rp)
+                5 -> { // Add to list
+                    com.example.appsapp.AppListDialogHelper.showAddToListDialog(context, runningPackage.packageName, runningPackage.appName) {
+                        onSelectionChanged()
+                    }
                     true
                 }
                 else -> false
@@ -304,7 +273,11 @@ class RunningPackagesAdapter(
 
     fun getSelectedPackages(): List<RunningPackage> {
         return when (currentMode) {
-            0 -> allPackages.filter { it.isSelected && !it.isFrozen && !it.isHidden }
+            0 -> if (showClosedAndHidden) {
+                allPackages.filter { it.isSelected && !it.isFrozen }
+            } else {
+                allPackages.filter { it.isSelected && !it.isFrozen && !it.isHidden }
+            }
             1 -> (allPackages + allUserPackages)
                 .distinctBy { it.packageName }
                 .filter { it.isSelected && !it.isFrozen && it.isHidden }
@@ -315,7 +288,11 @@ class RunningPackagesAdapter(
 
     fun hasActivePackages(): Boolean {
         return when (currentMode) {
-            0 -> allPackages.any { !it.isFrozen && !it.isHidden }
+            0 -> if (showClosedAndHidden) {
+                allPackages.any { !it.isFrozen }
+            } else {
+                allPackages.any { !it.isFrozen && !it.isHidden }
+            }
             1 -> (allPackages + allUserPackages).any { !it.isFrozen && it.isHidden }
             3 -> allUserPackages.any { !it.isFrozen && !it.isHidden }
             else -> false
@@ -352,11 +329,12 @@ class RunningPackagesAdapter(
         // Re-sort the master list
         allPackages.sortWith(Comparator { p1, p2 ->
             if (p1.isFrozen != p2.isFrozen) {
-                p1.isFrozen.compareTo(p2.isFrozen) // Running (false/0) first
+                p1.isFrozen.compareTo(p2.isFrozen)
             } else if (p1.isFrozen) {
-                p2.frozenTimestamp.compareTo(p1.frozenTimestamp) // Recently frozen first
+                val freezeCompare = p2.frozenTimestamp.compareTo(p1.frozenTimestamp)
+                if (freezeCompare != 0) freezeCompare else p1.appName.compareTo(p2.appName, ignoreCase = true)
             } else {
-                val timeCompare = p2.lastTimeUsed.compareTo(p1.lastTimeUsed) // Newest running first
+                val timeCompare = p2.lastTimeUsed.compareTo(p1.lastTimeUsed)
                 if (timeCompare != 0) timeCompare else p1.appName.compareTo(p2.appName, ignoreCase = true)
             }
         })

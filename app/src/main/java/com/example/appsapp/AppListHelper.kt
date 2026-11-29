@@ -1,0 +1,107 @@
+package com.example.appsapp
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class AppList(
+    val id: String,
+    var name: String,
+    val packages: MutableSet<String> = mutableSetOf()
+)
+
+object AppListHelper {
+    private const val PREFS_NAME = "batterify_prefs"
+    private const val KEY_APP_LISTS = "custom_app_lists"
+
+    fun getAppLists(context: Context): List<AppList> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val jsonStr = prefs.getString(KEY_APP_LISTS, null) ?: return emptyList()
+        val result = mutableListOf<AppList>()
+        try {
+            val jsonArray = JSONArray(jsonStr)
+            for (i in 0 until jsonArray.length()) {
+                val obj = jsonArray.getJSONObject(i)
+                val id = obj.getString("id")
+                val name = obj.getString("name")
+                val pkgArray = obj.getJSONArray("packages")
+                val pkgSet = mutableSetOf<String>()
+                for (j in 0 until pkgArray.length()) {
+                    pkgSet.add(pkgArray.getString(j))
+                }
+                result.add(AppList(id, name, pkgSet))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return result
+    }
+
+    fun saveAppLists(context: Context, lists: List<AppList>) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val jsonArray = JSONArray()
+        lists.forEach { list ->
+            val obj = JSONObject().apply {
+                put("id", list.id)
+                put("name", list.name)
+                put("packages", JSONArray(list.packages.toList()))
+            }
+            jsonArray.put(obj)
+        }
+        prefs.edit().putString(KEY_APP_LISTS, jsonArray.toString()).apply()
+    }
+
+    fun createAppList(context: Context, name: String): AppList {
+        val lists = getAppLists(context).toMutableList()
+        val newList = AppList(
+            id = "list_" + System.currentTimeMillis(),
+            name = name,
+            packages = mutableSetOf()
+        )
+        lists.add(newList)
+        saveAppLists(context, lists)
+        return newList
+    }
+
+    fun deleteAppList(context: Context, id: String) {
+        val lists = getAppLists(context).filter { it.id != id }
+        saveAppLists(context, lists)
+    }
+
+    fun renameAppList(context: Context, id: String, newName: String) {
+        val lists = getAppLists(context)
+        lists.find { it.id == id }?.name = newName
+        saveAppLists(context, lists)
+    }
+
+    fun addPackageToList(context: Context, listId: String, packageName: String) {
+        val lists = getAppLists(context)
+        lists.find { it.id == listId }?.packages?.add(packageName)
+        saveAppLists(context, lists)
+    }
+
+    fun removePackageFromList(context: Context, listId: String, packageName: String) {
+        val lists = getAppLists(context)
+        lists.find { it.id == listId }?.packages?.remove(packageName)
+        saveAppLists(context, lists)
+    }
+
+    fun togglePackageInList(context: Context, listId: String, packageName: String) {
+        val lists = getAppLists(context)
+        val target = lists.find { it.id == listId } ?: return
+        if (target.packages.contains(packageName)) {
+            target.packages.remove(packageName)
+        } else {
+            target.packages.add(packageName)
+        }
+        saveAppLists(context, lists)
+    }
+
+    fun getActivePackagesInList(context: Context, listId: String): List<String> {
+        val lists = getAppLists(context)
+        val list = lists.find { it.id == listId } ?: return emptyList()
+        return list.packages.filter { pkg ->
+            !RunningPackageHelper.isPackageStopped(context, pkg)
+        }
+    }
+}

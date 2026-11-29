@@ -52,4 +52,9 @@ object HistoryHelper {
         }
         return history
     }
+
+    fun clearHistory(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().remove(KEY_HISTORY).apply()
+    }
 }

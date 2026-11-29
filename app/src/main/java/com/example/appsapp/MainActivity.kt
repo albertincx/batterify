@@ -99,6 +99,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
+            R.id.action_history -> {
+                showHistoryDialog()
+                true
+            }
             R.id.action_settings -> {
                 showSettingsDialog()
                 true
@@ -114,10 +118,13 @@ class MainActivity : AppCompatActivity() {
     private fun showSettingsDialog() {
         val options = arrayOf(
             getString(R.string.settings_turn_off_screen),
+            getString(R.string.settings_show_closed_hidden),
+            getString(R.string.settings_floating_button),
             getString(R.string.settings_theme),
             getString(R.string.settings_last_action_time),
             getString(R.string.settings_return_time),
             getString(R.string.settings_next_time),
+            getString(R.string.settings_app_lists),
             getString(R.string.settings_export_config),
             getString(R.string.settings_import_config)
         )
@@ -127,12 +134,15 @@ class MainActivity : AppCompatActivity() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> showTurnOffScreenSetting()
-                    1 -> showThemeSelectionDialog()
-                    2 -> showNumericSettingDialog(R.string.settings_last_action_time, "last_action_time", 500, arrayOf("100", "200", "300", "400", "500"))
-                    3 -> showNumericSettingDialog(R.string.settings_return_time, "return_time", 300, arrayOf("100", "150", "200", "250", "300"))
-                    4 -> showNumericSettingDialog(R.string.settings_next_time, "next_time", 400, arrayOf("100", "200", "300", "400"))
-                    5 -> exportConfigLauncher.launch("batterify-settings.json")
-                    6 -> importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    1 -> showShowClosedHiddenSetting()
+                    2 -> showFloatingButtonSetting()
+                    3 -> showThemeSelectionDialog()
+                    4 -> showNumericSettingDialog(R.string.settings_last_action_time, "last_action_time", 500, arrayOf("100", "200", "300", "400", "500"))
+                    5 -> showNumericSettingDialog(R.string.settings_return_time, "return_time", 300, arrayOf("100", "150", "200", "250", "300"))
+                    6 -> showNumericSettingDialog(R.string.settings_next_time, "next_time", 400, arrayOf("100", "200", "300", "400"))
+                    7 -> AppListDialogHelper.showAppListsManagerDialog(this)
+                    8 -> exportConfigLauncher.launch("batterify-settings.json")
+                    9 -> importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }
             }
             .setPositiveButton("OK", null)
@@ -141,35 +151,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun exportConfiguration(uri: Uri) {
         try {
-            val batterifyPrefs = getSharedPreferences("batterify_prefs", MODE_PRIVATE)
-            val tabFiltersPrefs = getSharedPreferences("tab_filters", MODE_PRIVATE)
-            val settingsPrefs = getSharedPreferences("settings", MODE_PRIVATE)
-
-            val root = JSONObject().apply {
-                put("hidden_packages", JSONArray(batterifyPrefs.getStringSet("hidden_packages", emptySet())?.toList() ?: emptyList<String>()))
-                put("hidden_marked_packages", JSONArray(batterifyPrefs.getStringSet("hidden_marked_packages", emptySet())?.toList() ?: emptyList<String>()))
-
-                val filtersObj = JSONObject()
-                for (tabIndex in listOf(0, 1, 3)) {
-                    val key = "filter_tab_$tabIndex"
-                    filtersObj.put(key, tabFiltersPrefs.getString(key, "") ?: "")
-                }
-                put("tab_filters", filtersObj)
-
-                val settingsObj = JSONObject().apply {
-                    put("turn_off_screen", settingsPrefs.getBoolean("turn_off_screen", false))
-                    put("theme_mode", settingsPrefs.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM))
-                    put("last_action_time", settingsPrefs.getInt("last_action_time", 500))
-                    put("return_time", settingsPrefs.getInt("return_time", 300))
-                    put("next_time", settingsPrefs.getInt("next_time", 400))
-                }
-                put("settings", settingsObj)
-            }
-
+            val json = BackupHelper.createBackupJson(this)
             contentResolver.openOutputStream(uri)?.use { outputStream ->
-                outputStream.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                outputStream.write(json.toByteArray(Charsets.UTF_8))
             }
-            Toast.makeText(this, "Settings exported", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Settings & Backup exported", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -181,61 +167,12 @@ class MainActivity : AppCompatActivity() {
                 it.readText()
             } ?: return
 
-            val root = JSONObject(content)
-            val batterifyEditor = getSharedPreferences("batterify_prefs", MODE_PRIVATE).edit()
-
-            if (root.has("hidden_packages")) {
-                val arr = root.getJSONArray("hidden_packages")
-                val set = mutableSetOf<String>()
-                for (i in 0 until arr.length()) {
-                    set.add(arr.getString(i))
-                }
-                batterifyEditor.putStringSet("hidden_packages", set)
+            if (BackupHelper.restoreBackupJson(this, content)) {
+                Toast.makeText(this, "Settings imported successfully", Toast.LENGTH_LONG).show()
+                recreate()
+            } else {
+                Toast.makeText(this, "Import failed: Invalid format", Toast.LENGTH_LONG).show()
             }
-
-            if (root.has("hidden_marked_packages")) {
-                val arr = root.getJSONArray("hidden_marked_packages")
-                val set = mutableSetOf<String>()
-                for (i in 0 until arr.length()) {
-                    set.add(arr.getString(i))
-                }
-                batterifyEditor.putStringSet("hidden_marked_packages", set)
-            }
-            batterifyEditor.apply()
-
-            if (root.has("tab_filters")) {
-                val filtersObj = root.getJSONObject("tab_filters")
-                val filtersEditor = getSharedPreferences("tab_filters", MODE_PRIVATE).edit()
-                filtersObj.keys().forEach { key ->
-                    filtersEditor.putString(key, filtersObj.optString(key, ""))
-                }
-                filtersEditor.apply()
-            }
-
-            if (root.has("settings")) {
-                val settingsObj = root.getJSONObject("settings")
-                val settingsEditor = getSharedPreferences("settings", MODE_PRIVATE).edit()
-                if (settingsObj.has("turn_off_screen")) {
-                    settingsEditor.putBoolean("turn_off_screen", settingsObj.getBoolean("turn_off_screen"))
-                }
-                if (settingsObj.has("theme_mode")) {
-                    val mode = settingsObj.getInt("theme_mode")
-                    settingsEditor.putInt("theme_mode", mode)
-                    AppCompatDelegate.setDefaultNightMode(mode)
-                }
-                if (settingsObj.has("last_action_time")) {
-                    settingsEditor.putInt("last_action_time", settingsObj.getInt("last_action_time"))
-                }
-                if (settingsObj.has("return_time")) {
-                    settingsEditor.putInt("return_time", settingsObj.getInt("return_time"))
-                }
-                if (settingsObj.has("next_time")) {
-                    settingsEditor.putInt("next_time", settingsObj.getInt("next_time"))
-                }
-                settingsEditor.apply()
-            }
-
-            Toast.makeText(this, "Settings imported. Refresh to apply list changes.", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -270,6 +207,121 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun showShowClosedHiddenSetting() {
+        val prefs = getSharedPreferences("batterify_prefs", MODE_PRIVATE)
+        val currentSetting = prefs.getBoolean("show_closed_hidden", false)
+        val options = arrayOf(getString(R.string.settings_show_closed_hidden))
+        val checkedItems = booleanArrayOf(currentSetting)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_show_closed_hidden)
+            .setMultiChoiceItems(options, checkedItems) { _, which, isChecked ->
+                if (which == 0) {
+                    prefs.edit().putBoolean("show_closed_hidden", isChecked).apply()
+                }
+            }
+            .setPositiveButton("OK") { _, _ ->
+                recreate()
+            }
+            .show()
+    }
+
+    private fun showFloatingButtonSetting() {
+        val overlayPermission = FloatingButtonService.isOverlayPermissionGranted(this)
+        val overlayRunning = FloatingButtonService.isRunning(this)
+
+        val statusText = when {
+            overlayRunning -> "Status: Active (On)"
+            overlayPermission -> "Status: Inactive (Off)"
+            else -> "Status: Permission required"
+        }
+
+        val actionText = when {
+            overlayRunning -> "Turn Off Floating Button"
+            overlayPermission -> "Turn On Floating Button"
+            else -> "Grant Overlay Permission"
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_floating_button)
+            .setMessage("$statusText\n\nEnable floating button over other apps for quick force stop.")
+            .setPositiveButton(actionText) { _, _ ->
+                if (!overlayPermission) {
+                    Toast.makeText(this, "Grant Overlay permission for floating button", Toast.LENGTH_LONG).show()
+                    val intent = Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                    startActivity(intent)
+                } else {
+                    if (overlayRunning) {
+                        FloatingButtonService.stopService(this)
+                        Toast.makeText(this, "Floating button stopped", Toast.LENGTH_SHORT).show()
+                    } else {
+                        FloatingButtonService.startService(this)
+                        Toast.makeText(this, "Floating button started", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showHistoryDialog() {
+        val history = HistoryHelper.getHistory(this)
+        if (history.isEmpty()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_history)
+                .setMessage("No history recorded yet.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
+        val items = history.map { item ->
+            val dateStr = dateFormat.format(java.util.Date(item.timestamp))
+            "${item.appName}\n${item.packageName}\nStopped: $dateStr"
+        }.toTypedArray()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.menu_history)
+            .setItems(items) { _, which ->
+                val selectedItem = history[which]
+                val options = arrayOf("Copy Package", "Open App Info")
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(selectedItem.appName)
+                    .setItems(options) { _, optionWhich ->
+                        when (optionWhich) {
+                            0 -> {
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                val clip = android.content.ClipData.newPlainText("package name", selectedItem.packageName)
+                                clipboard.setPrimaryClip(clip)
+                                Toast.makeText(this, "Copied: ${selectedItem.packageName}", Toast.LENGTH_SHORT).show()
+                            }
+                            1 -> {
+                                try {
+                                    val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.parse("package:${selectedItem.packageName}")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    startActivity(intent)
+                                } catch (e: Exception) {
+                                    Toast.makeText(this, "Could not open app info", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                    .show()
+            }
+            .setNeutralButton("Clear History") { _, _ ->
+                HistoryHelper.clearHistory(this)
+                Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
+            }
+            .setPositiveButton("Close", null)
             .show()
     }
 

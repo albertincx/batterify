@@ -27,6 +27,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: 'gradle'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -35,7 +36,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests and build APKs
-        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --build-cache
 
       - name: Prepare Release APKs
         run: |

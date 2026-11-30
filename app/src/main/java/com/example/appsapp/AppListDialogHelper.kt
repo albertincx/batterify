@@ -56,7 +56,10 @@ object AppListDialogHelper {
                 dialog?.dismiss()
                 showListActionsDialog(context, list, onUpdated)
             }
-
+            val activePackages = AppListHelper.getActivePackagesInList(context, list.id)
+            if (activePackages.isEmpty()) {
+                btnKillAll.visibility = View.INVISIBLE
+            }
             btnKillAll.setOnClickListener {
                 val activePackages = AppListHelper.getActivePackagesInList(context, list.id)
                 if (activePackages.isEmpty()) {

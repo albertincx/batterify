@@ -3,9 +3,15 @@ package com.example.appsapp
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.NestedScrollView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 object AppListDialogHelper {
@@ -26,24 +32,63 @@ object AppListDialogHelper {
             return
         }
 
-        val items = lists.map { list ->
-            val active = AppListHelper.getActivePackagesInList(context, list.id)
-            "${list.name} (${active.size} active / ${list.packages.size} total)"
-        }.toTypedArray()
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (8 * context.resources.displayMetrics.density).toInt()
+            setPadding(0, padding, 0, padding)
+        }
 
-        MaterialAlertDialogBuilder(context)
-            .setTitle("App Lists")
-            .setItems(items) { _, which ->
-                val selectedList = lists[which]
-                showListActionsDialog(context, selectedList, onUpdated)
+        val scrollView = NestedScrollView(context).apply {
+            addView(container)
+        }
+
+        var dialog: AlertDialog? = null
+
+        lists.forEach { list ->
+            val active = AppListHelper.getActivePackagesInList(context, list.id)
+            val itemView = LayoutInflater.from(context).inflate(R.layout.item_app_list_dialog, container, false)
+            val listTitleTextView = itemView.findViewById<TextView>(R.id.listTitleTextView)
+            val btnKillAll = itemView.findViewById<View>(R.id.btnKillAll)
+
+            listTitleTextView.text = "${list.name} (${active.size} active / ${list.packages.size} total)"
+
+            itemView.setOnClickListener {
+                dialog?.dismiss()
+                showListActionsDialog(context, list, onUpdated)
             }
+
+            btnKillAll.setOnClickListener {
+                val activePackages = AppListHelper.getActivePackagesInList(context, list.id)
+                if (activePackages.isEmpty()) {
+                    Toast.makeText(context, "No active apps in '${list.name}'", Toast.LENGTH_SHORT).show()
+                } else {
+                    if (!FreezeAccessibilityService.isEnabled(context)) {
+                        Toast.makeText(context, "Please enable Accessibility Service first", Toast.LENGTH_LONG).show()
+                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        context.startActivity(intent)
+                    } else {
+                        Toast.makeText(context, "Stopping ${activePackages.size} apps in '${list.name}'...", Toast.LENGTH_SHORT).show()
+                        FreezeAccessibilityService.startFreezing(context, activePackages)
+                        dialog?.dismiss()
+                    }
+                }
+            }
+
+            container.addView(itemView)
+        }
+
+        dialog = MaterialAlertDialogBuilder(context)
+            .setTitle("App Lists")
+            .setView(scrollView)
             .setPositiveButton("+ New List") { _, _ ->
                 showCreateListDialog(context) {
                     showAppListsManagerDialog(context, onUpdated)
                 }
             }
             .setNegativeButton("Close", null)
-            .show()
+            .create()
+
+        dialog.show()
     }
 
     fun showListActionsDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
@@ -125,7 +170,7 @@ object AppListDialogHelper {
             .setTitle("Add '$appName' to list")
             .setMultiChoiceItems(options.toTypedArray(), checkedItems) { dialog, which, _ ->
                 if (which == 0) {
-                    (dialog as androidx.appcompat.app.AlertDialog).dismiss()
+                    (dialog as AlertDialog).dismiss()
                     showCreateListDialog(context) { newList ->
                         AppListHelper.addPackageToList(context, newList.id, packageName)
                         Toast.makeText(context, "Added to '${newList.name}'", Toast.LENGTH_SHORT).show()

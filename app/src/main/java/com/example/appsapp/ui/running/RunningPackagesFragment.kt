@@ -116,15 +116,17 @@ class RunningPackagesFragment : Fragment() {
                     updateSelectActiveVisibility()
                     
                     val filterLayout = root.findViewById<View>(R.id.filter_layout)
-                    filterLayout.visibility = View.VISIBLE
                     val savedFilter = getSavedFilterForTab(position)
                     filterEditText.setText(savedFilter)
                     adapter.setFilter(savedFilter)
 
                     root.findViewById<View>(R.id.controls_layout).visibility = View.VISIBLE
                     root.findViewById<View>(R.id.bottom_buttons).visibility = View.VISIBLE
-                    if (position == 1 || position == 2) { // Hidden or Installed
+                    if (position == 2) { // Hidden or Installed
+                        filterLayout.visibility = View.VISIBLE
                         loadAllUserPackages()
+                    } else {
+                        filterLayout.visibility = View.GONE
                     }
                     updateFreezeButtonVisibility()
                 }

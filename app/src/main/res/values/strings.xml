@@ -22,4 +22,5 @@
     <string name="settings_show_closed_hidden">Show Closed &amp; Hidden Apps</string>
     <string name="settings_floating_button">Floating Button</string>
     <string name="menu_history">History</string>
+    <string name="kill_all">Kill All</string>
 </resources>

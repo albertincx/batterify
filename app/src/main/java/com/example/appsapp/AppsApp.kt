@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatDelegate
 class AppsApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        BackupHelper.autoRestoreIfNeeded(this)
         applyTheme()
     }
 

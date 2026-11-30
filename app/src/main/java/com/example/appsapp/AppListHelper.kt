@@ -16,7 +16,13 @@ object AppListHelper {
 
     fun getAppLists(context: Context): List<AppList> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val jsonStr = prefs.getString(KEY_APP_LISTS, null) ?: return emptyList()
+        var jsonStr = prefs.getString(KEY_APP_LISTS, null)
+        if (jsonStr.isNullOrEmpty() || jsonStr == "[]") {
+            if (BackupHelper.autoRestoreIfNeeded(context)) {
+                jsonStr = prefs.getString(KEY_APP_LISTS, null)
+            }
+        }
+        if (jsonStr.isNullOrEmpty()) return emptyList()
         val result = mutableListOf<AppList>()
         try {
             val jsonArray = JSONArray(jsonStr)
@@ -48,7 +54,10 @@ object AppListHelper {
             }
             jsonArray.put(obj)
         }
-        prefs.edit().putString(KEY_APP_LISTS, jsonArray.toString()).apply()
+        val jsonStr = jsonArray.toString()
+        prefs.edit().putString(KEY_APP_LISTS, jsonStr).apply()
+        BackupHelper.saveAppListsToJsonFile(context, jsonStr)
+        BackupHelper.autoSaveBackup(context)
     }
 
     fun createAppList(context: Context, name: String): AppList {

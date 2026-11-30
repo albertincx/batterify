@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BackupHelper.autoRestoreIfNeeded(this)
 
         if (isFirstLaunch()) {
             showFirstLaunchDialog()

@@ -4,7 +4,11 @@
 
 ---
 
-![Batterify 1](scr1.png) ![Batterify 2](scr2.png) ![Batterify 3](scr3.png)
+<p align="center">
+  <a href="scr1.png"><img src="scr1.png" alt="Batterify 1" width="220" /></a>
+  <a href="scr2.png"><img src="scr2.png" alt="Batterify 2" width="220" /></a>
+  <a href="scr3.png"><img src="scr3.png" alt="Batterify 3" width="220" /></a>
+</p>
 
 **Batterify** is a powerful utility designed to help you reclaim your device's battery life and performance. By automating the tedious process of force-stopping background applications, it ensures your phone stays fast and efficient.
 

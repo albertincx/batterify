@@ -10,6 +10,10 @@
         android:title="@string/action_settings"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_permission_info"
+        android:title="@string/menu_permission_info"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_policy"
         android:title="Privacy Policy"
         app:showAsAction="never" />

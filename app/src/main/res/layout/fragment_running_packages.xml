@@ -51,6 +51,15 @@
             android:layout_weight="1" />
 
         <Button
+            android:id="@+id/app_info_button"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="4dp"
+            android:text="@string/app_info"
+            android:textSize="11sp" />
+
+        <Button
             android:id="@+id/usage_stats_button"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
@@ -135,7 +144,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
-            android:text="Copy all package names"
+            android:text="Copy package names"
             android:textSize="12sp"
             android:visibility="gone" />
 
@@ -149,15 +158,6 @@
         android:padding="4dp"
         app:layout_constraintBottom_toBottomOf="parent"
         >
-
-        <CheckBox
-            android:id="@+id/selectActiveCheckBox"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Active"
-            android:textSize="12sp"
-            android:visibility="gone" />
-
         <Button
             android:id="@+id/refresh_button"
             style="@style/Widget.Material3.Button.TonalButton"

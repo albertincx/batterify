@@ -35,8 +35,8 @@ class RunningPackagesFragment : Fragment() {
     private lateinit var listsButton: Button
     private lateinit var accessibilityButton: Button
     private lateinit var usageStatsButton: Button
+    private lateinit var appInfoButton: Button
     private lateinit var selectAllCheckBox: CheckBox
-    private lateinit var selectActiveCheckBox: CheckBox
     private lateinit var tabLayout: TabLayout
     private lateinit var filterEditText: EditText
     private lateinit var filterButton: Button
@@ -57,8 +57,8 @@ class RunningPackagesFragment : Fragment() {
         listsButton = root.findViewById(R.id.lists_button)
         accessibilityButton = root.findViewById(R.id.accessibility_button)
         usageStatsButton = root.findViewById(R.id.usage_stats_button)
+        appInfoButton = root.findViewById(R.id.app_info_button)
         selectAllCheckBox = root.findViewById(R.id.selectAllCheckBox)
-        selectActiveCheckBox = root.findViewById(R.id.selectActiveCheckBox)
         tabLayout = root.findViewById(R.id.tabLayout)
         filterEditText = root.findViewById(R.id.filterEditText)
         filterButton = root.findViewById(R.id.filter_button)
@@ -71,7 +71,6 @@ class RunningPackagesFragment : Fragment() {
 
         refreshButton.setOnClickListener {
             loadRunningPackages()
-            selectActiveCheckBox.isChecked = false
         }
 
         freezeButton.setOnClickListener {
@@ -96,15 +95,13 @@ class RunningPackagesFragment : Fragment() {
             startActivity(intent)
         }
 
+        appInfoButton.setOnClickListener {
+            openAppInfo(requireContext().packageName)
+        }
+
         selectAllCheckBox.setOnCheckedChangeListener { _, isChecked ->
             if (::adapter.isInitialized) {
                 adapter.selectAll(isChecked)
-            }
-        }
-
-        selectActiveCheckBox.setOnCheckedChangeListener { _, isChecked ->
-            if (::adapter.isInitialized) {
-                adapter.selectAllActive(isChecked)
             }
         }
 
@@ -113,7 +110,6 @@ class RunningPackagesFragment : Fragment() {
                 if (::adapter.isInitialized) {
                     val position = tab?.position ?: 0
                     adapter.updateFilter(position)
-                    updateSelectActiveVisibility()
                     
                     val filterLayout = root.findViewById<View>(R.id.filter_layout)
                     val savedFilter = getSavedFilterForTab(position)
@@ -169,16 +165,9 @@ class RunningPackagesFragment : Fragment() {
                     if (pos != -1) {
                         android.util.Log.d("RunningPackages", "Marked $packageName as frozen in UI")
                     }
-                    updateSelectActiveVisibility()
                     updateFreezeButtonVisibility()
                 }
             }
-        }
-    }
-
-    private fun updateSelectActiveVisibility() {
-        if (::adapter.isInitialized) {
-            selectActiveCheckBox.visibility = if (adapter.hasActivePackages()) View.VISIBLE else if (tabLayout.selectedTabPosition == 1) View.GONE else View.INVISIBLE
         }
     }
 
@@ -233,8 +222,6 @@ class RunningPackagesFragment : Fragment() {
         val savedFilter = getSavedFilterForTab(currentTab)
         filterEditText.setText(savedFilter)
         adapter.setFilter(savedFilter)
-
-        updateSelectActiveVisibility()
         updateFreezeButtonVisibility()
         
         if (currentTab == 1 || currentTab == 2) {
@@ -257,7 +244,6 @@ class RunningPackagesFragment : Fragment() {
             }
             if (::adapter.isInitialized) {
                 adapter.setUserPackages(userPackages)
-                updateSelectActiveVisibility()
                 updateFreezeButtonVisibility()
             }
         }
@@ -268,7 +254,7 @@ class RunningPackagesFragment : Fragment() {
             val selectedCount = adapter.getSelectedPackages().size
             val hasSelected = selectedCount > 0
             freezeButton.visibility = if (hasSelected) View.VISIBLE else View.GONE
-            freezeButton.text = if (hasSelected) "Force Kill ($selectedCount)" else "Force Kill"
+            freezeButton.text = if (hasSelected) "⚡ Kill ($selectedCount)" else "Force Kill"
             copyButton.visibility = if (hasSelected) View.VISIBLE else View.GONE
         }
     }

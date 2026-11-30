@@ -3,6 +3,7 @@ package com.example.appsapp
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.Toast
@@ -107,12 +108,69 @@ class MainActivity : AppCompatActivity() {
                 showSettingsDialog()
                 true
             }
+            R.id.action_permission_info -> {
+                showPermissionInfoDialog()
+                true
+            }
             R.id.action_policy -> {
                 startActivity(Intent(this, PolicyActivity::class.java))
                 true
             }
             else -> super.onOptionsItemSelected(item)
         }
+    }
+
+    private fun showPermissionInfoDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_permission_info, null)
+        val guideTextView = view.findViewById<android.widget.TextView>(R.id.permissionGuideText)
+        val btnAccessibility = view.findViewById<android.view.View>(R.id.btnAccessibilitySettings)
+        val btnUsageAccess = view.findViewById<android.view.View>(R.id.btnUsageAccessSettings)
+        val btnAppInfo = view.findViewById<android.view.View>(R.id.btnAppInfoSettings)
+
+        guideTextView.text = "Batterify requires specific permissions to detect and force-stop background apps to save battery:\n\n" +
+                "1. Accessibility Service (Required)\n" +
+                "• Purpose: Automates force-stopping background apps.\n" +
+                "• How to enable: Tap 'Open Accessibility Settings' below -> Find 'Batterify Access' -> Turn switch ON.\n" +
+                "• Restricted Settings (Android 13+ / MIUI / ColorOS / Samsung): If grayed out, tap 'Open App Info' below -> tap 3 dots (top-right corner) -> select 'Allow restricted settings'. Then return to Accessibility settings.\n\n" +
+                "2. Usage Access (Required)\n" +
+                "• Purpose: Detects running apps and active background processes.\n" +
+                "• How to enable: Tap 'Open Usage Access Settings' below -> Find 'Batterify' -> Turn switch ON.\n\n" +
+                "3. Draw Over Other Apps / Special Permissions (Optional)\n" +
+                "• Purpose: Enables floating quick-kill button on screen.\n" +
+                "• How to enable: Go to Settings -> Floating Button -> Allow permission."
+
+        btnAccessibility.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Unable to open Accessibility Settings", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnUsageAccess.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Unable to open Usage Access Settings", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnAppInfo.setOnClickListener {
+            try {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Unable to open App Info", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.permission_guide_title)
+            .setView(view)
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun showSettingsDialog() {

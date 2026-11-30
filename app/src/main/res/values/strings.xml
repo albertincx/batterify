@@ -22,5 +22,11 @@
     <string name="settings_show_closed_hidden">Show Closed &amp; Hidden Apps</string>
     <string name="settings_floating_button">Floating Button</string>
     <string name="menu_history">History</string>
+    <string name="menu_permission_info">Permission Info</string>
     <string name="kill_all">Kill All</string>
+    <string name="app_info">App Info</string>
+    <string name="permission_guide_title">Permission &amp; Setup Guide</string>
+    <string name="open_accessibility_settings">Open Accessibility Settings</string>
+    <string name="open_usage_access_settings">Open Usage Access Settings</string>
+    <string name="open_app_info_settings">Open App Info (Restricted Settings)</string>
 </resources>

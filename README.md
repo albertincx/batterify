@@ -4,7 +4,7 @@
 
 ---
 
-![Batterify Hero Image](img.png)
+![Batterify 1](scr1.png) ![Batterify 2](scr2.png) ![Batterify 3](scr3.png)
 
 **Batterify** is a powerful utility designed to help you reclaim your device's battery life and performance. By automating the tedious process of force-stopping background applications, it ensures your phone stays fast and efficient.
 

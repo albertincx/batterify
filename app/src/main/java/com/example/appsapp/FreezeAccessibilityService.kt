@@ -55,7 +55,10 @@ class FreezeAccessibilityService : AccessibilityService() {
             Log.d(TAG, "POLL: $currentPackage CTX ${context.packageName}")
 
             if (currentPackage != null) {
-                if (currentPackage == context.packageName) {
+                if (currentPackage == context.packageName ||
+                    !RunningPackageHelper.isPackageInstalled(context, currentPackage!!) ||
+                    RunningPackageHelper.isPackageStopped(context, currentPackage!!)
+                ) {
                     Log.d(TAG, "")
                     Log.d(TAG, "SKIP: $currentPackage")
                     processNext(context)

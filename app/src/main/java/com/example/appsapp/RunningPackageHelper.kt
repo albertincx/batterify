@@ -140,12 +140,56 @@ class RunningPackageHelper {
                     || packageName.startsWith("com.miui")
         }
         
+        fun isPackageInstalled(context: Context, packageName: String): Boolean {
+            return try {
+                context.packageManager.getApplicationInfo(packageName, 0)
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+
         fun isPackageStopped(context: Context, packageName: String): Boolean {
             return try {
                 val ai = context.packageManager.getApplicationInfo(packageName, 0)
                 (ai.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) != 0
             } catch (e: Exception) {
                 false
+            }
+        }
+
+        fun filterRunningPackages(context: Context, packageNames: Collection<String>): List<String> {
+            if (packageNames.isEmpty()) return emptyList()
+            val hasUsageStats = hasUsageStatsPermission(context)
+            val runningSet = if (hasUsageStats) {
+                getRunningPackages(context)
+                    .asSequence()
+                    .filter { !it.isFrozen }
+                    .map { it.packageName }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val processSet = activityManager?.runningAppProcesses
+                ?.flatMap { info ->
+                    val list = mutableListOf(info.processName)
+                    info.pkgList?.let { list.addAll(it) }
+                    list
+                }
+                ?.toSet() ?: emptySet()
+
+            return packageNames.filter { pkg ->
+                if (!isPackageInstalled(context, pkg) || isPackageStopped(context, pkg)) {
+                    false
+                } else if (processSet.contains(pkg)) {
+                    true
+                } else if (hasUsageStats) {
+                    runningSet.contains(pkg)
+                } else {
+                    true
+                }
             }
         }
         

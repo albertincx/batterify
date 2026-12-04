@@ -109,8 +109,6 @@ object AppListHelper {
     fun getActivePackagesInList(context: Context, listId: String): List<String> {
         val lists = getAppLists(context)
         val list = lists.find { it.id == listId } ?: return emptyList()
-        return list.packages.filter { pkg ->
-            !RunningPackageHelper.isPackageStopped(context, pkg)
-        }
+        return RunningPackageHelper.filterRunningPackages(context, list.packages)
     }
 }

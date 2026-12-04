@@ -45,35 +45,29 @@ object AppListDialogHelper {
         var dialog: AlertDialog? = null
 
         lists.forEach { list ->
-            val active = AppListHelper.getActivePackagesInList(context, list.id)
+            val activePackages = AppListHelper.getActivePackagesInList(context, list.id)
             val itemView = LayoutInflater.from(context).inflate(R.layout.item_app_list_dialog, container, false)
             val listTitleTextView = itemView.findViewById<TextView>(R.id.listTitleTextView)
+            val btnViewList = itemView.findViewById<View>(R.id.btnViewList)
             val btnKillAll = itemView.findViewById<View>(R.id.btnKillAll)
 
-            listTitleTextView.text = "${list.name} (${active.size} active / ${list.packages.size} total)"
+            listTitleTextView.text = "${list.name} (${activePackages.size} active / ${list.packages.size} total)"
 
             itemView.setOnClickListener {
                 dialog?.dismiss()
                 showListActionsDialog(context, list, onUpdated)
             }
-            val activePackages = AppListHelper.getActivePackagesInList(context, list.id)
+            btnViewList.setOnClickListener {
+                dialog?.dismiss()
+                showViewListDialog(context, list, onUpdated)
+            }
             if (activePackages.isEmpty()) {
-                btnKillAll.visibility = View.INVISIBLE
+                btnKillAll.visibility = View.GONE
             }
             btnKillAll.setOnClickListener {
-                val activePackages = AppListHelper.getActivePackagesInList(context, list.id)
-                if (activePackages.isEmpty()) {
-                    Toast.makeText(context, "No active apps in '${list.name}'", Toast.LENGTH_SHORT).show()
-                } else {
-                    if (!FreezeAccessibilityService.isEnabled(context)) {
-                        Toast.makeText(context, "Please enable Accessibility Service first", Toast.LENGTH_LONG).show()
-                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                        context.startActivity(intent)
-                    } else {
-                        Toast.makeText(context, "Stopping ${activePackages.size} apps in '${list.name}'...", Toast.LENGTH_SHORT).show()
-                        FreezeAccessibilityService.startFreezing(context, activePackages)
-                        dialog?.dismiss()
-                    }
+                val currentActive = AppListHelper.getActivePackagesInList(context, list.id)
+                if (startFreezingActiveList(context, list, currentActive)) {
+                    dialog?.dismiss()
                 }
             }
 
@@ -97,6 +91,7 @@ object AppListDialogHelper {
     fun showListActionsDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
         val activePackages = AppListHelper.getActivePackagesInList(context, appList.id)
         val options = arrayOf(
+            "View / Manage Apps (${appList.packages.size})",
             "Force Stop Active (${activePackages.size})",
             "Delete List"
         )
@@ -106,20 +101,13 @@ object AppListDialogHelper {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> {
-                        if (activePackages.isEmpty()) {
-                            Toast.makeText(context, "No active apps in '${appList.name}'", Toast.LENGTH_SHORT).show()
-                        } else {
-                            if (!FreezeAccessibilityService.isEnabled(context)) {
-                                Toast.makeText(context, "Please enable Accessibility Service first", Toast.LENGTH_LONG).show()
-                                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                context.startActivity(intent)
-                            } else {
-                                Toast.makeText(context, "Stopping ${activePackages.size} apps in '${appList.name}'...", Toast.LENGTH_SHORT).show()
-                                FreezeAccessibilityService.startFreezing(context, activePackages)
-                            }
-                        }
+                        showViewListDialog(context, appList, onUpdated)
                     }
                     1 -> {
+                        val currentActive = AppListHelper.getActivePackagesInList(context, appList.id)
+                        startFreezingActiveList(context, appList, currentActive)
+                    }
+                    2 -> {
                         AppListHelper.deleteAppList(context, appList.id)
                         Toast.makeText(context, "Deleted list '${appList.name}'", Toast.LENGTH_SHORT).show()
                         onUpdated?.invoke()
@@ -130,6 +118,90 @@ object AppListDialogHelper {
                 showAppListsManagerDialog(context, onUpdated)
             }
             .show()
+    }
+
+    fun showViewListDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
+        val currentList = AppListHelper.getAppLists(context).find { it.id == appList.id } ?: appList
+        val activeSet = AppListHelper.getActivePackagesInList(context, currentList.id).toSet()
+
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (8 * context.resources.displayMetrics.density).toInt()
+            setPadding(0, padding, 0, padding)
+        }
+
+        val emptyTextView = TextView(context).apply {
+            text = "No apps in this list."
+            val padding = (16 * context.resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+            visibility = if (currentList.packages.isEmpty()) View.VISIBLE else View.GONE
+        }
+        container.addView(emptyTextView)
+
+        val sortedPackages = currentList.packages
+            .map { pkg -> pkg to RunningPackageHelper.getApplicationLabel(context, pkg) }
+            .sortedBy { it.second.lowercase() }
+
+        sortedPackages.forEach { (pkg, appName) ->
+            val itemView = LayoutInflater.from(context).inflate(R.layout.item_app_list_package, container, false)
+            val appNameTextView = itemView.findViewById<TextView>(R.id.appNameTextView)
+            val packageNameTextView = itemView.findViewById<TextView>(R.id.packageNameTextView)
+            val btnRemove = itemView.findViewById<View>(R.id.btnRemoveFromList)
+
+            val status = when {
+                !RunningPackageHelper.isPackageInstalled(context, pkg) -> "Not installed"
+                activeSet.contains(pkg) -> "Running"
+                else -> "Stopped"
+            }
+
+            appNameTextView.text = appName
+            packageNameTextView.text = "$pkg • $status"
+
+            btnRemove.setOnClickListener {
+                AppListHelper.removePackageFromList(context, currentList.id, pkg)
+                container.removeView(itemView)
+                val remaining = AppListHelper.getAppLists(context).find { it.id == currentList.id }?.packages?.size ?: 0
+                if (remaining == 0) {
+                    emptyTextView.visibility = View.VISIBLE
+                }
+                Toast.makeText(context, "Removed '$appName' from '${currentList.name}'", Toast.LENGTH_SHORT).show()
+                onUpdated?.invoke()
+            }
+
+            container.addView(itemView)
+        }
+
+        val scrollView = NestedScrollView(context).apply {
+            addView(container)
+        }
+
+        MaterialAlertDialogBuilder(context)
+            .setTitle("${currentList.name} (${currentList.packages.size})")
+            .setView(scrollView)
+            .setPositiveButton("Kill All") { _, _ ->
+                val currentActive = AppListHelper.getActivePackagesInList(context, currentList.id)
+                startFreezingActiveList(context, currentList, currentActive)
+            }
+            .setNegativeButton("Back") { _, _ ->
+                showAppListsManagerDialog(context, onUpdated)
+            }
+            .show()
+    }
+
+    private fun startFreezingActiveList(context: Context, appList: AppList, activePackages: List<String>): Boolean {
+        if (activePackages.isEmpty()) {
+            Toast.makeText(context, "No active apps in '${appList.name}'", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (!FreezeAccessibilityService.isEnabled(context)) {
+            Toast.makeText(context, "Please enable Accessibility Service first", Toast.LENGTH_LONG).show()
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            context.startActivity(intent)
+            return false
+        }
+        Toast.makeText(context, "Stopping ${activePackages.size} apps in '${appList.name}'...", Toast.LENGTH_SHORT).show()
+        FreezeAccessibilityService.startFreezing(context, activePackages)
+        return true
     }
 
     fun showCreateListDialog(context: Context, onCreated: ((AppList) -> Unit)? = null) {

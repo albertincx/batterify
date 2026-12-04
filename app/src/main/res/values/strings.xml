@@ -24,6 +24,8 @@
     <string name="menu_history">History</string>
     <string name="menu_permission_info">Permission Info</string>
     <string name="kill_all">Kill All</string>
+    <string name="view_list">View</string>
+    <string name="remove_from_list">Remove from list</string>
     <string name="app_info">App Info</string>
     <string name="permission_guide_title">Permission &amp; Setup Guide</string>
     <string name="open_accessibility_settings">Open Accessibility Settings</string>

@@ -311,8 +311,9 @@ class RunningPackagesFragment : Fragment() {
             val selected = adapter.getSelectedPackages()
             if (selected.isNotEmpty()) {
                 val packageNames = selected.joinToString("\n") { it.packageName }
+                val textToCopy = "Tell me which of these packages are safe to force stop:\n$packageNames"
                 val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val clip = android.content.ClipData.newPlainText("package names", packageNames)
+                val clip = android.content.ClipData.newPlainText("package names", textToCopy)
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(context, "Copied ${selected.size} package names", Toast.LENGTH_SHORT).show()
             }

@@ -160,36 +160,10 @@ class RunningPackageHelper {
 
         fun filterRunningPackages(context: Context, packageNames: Collection<String>): List<String> {
             if (packageNames.isEmpty()) return emptyList()
-            val hasUsageStats = hasUsageStatsPermission(context)
-            val runningSet = if (hasUsageStats) {
-                getRunningPackages(context)
-                    .asSequence()
-                    .filter { !it.isFrozen }
-                    .map { it.packageName }
-                    .toSet()
-            } else {
-                emptySet()
-            }
-
-            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val processSet = activityManager?.runningAppProcesses
-                ?.flatMap { info ->
-                    val list = mutableListOf(info.processName)
-                    info.pkgList?.let { list.addAll(it) }
-                    list
-                }
-                ?.toSet() ?: emptySet()
-
             return packageNames.filter { pkg ->
-                if (!isPackageInstalled(context, pkg) || isPackageStopped(context, pkg)) {
-                    false
-                } else if (processSet.contains(pkg)) {
-                    true
-                } else if (hasUsageStats) {
-                    runningSet.contains(pkg)
-                } else {
-                    true
-                }
+                pkg != context.packageName &&
+                    isPackageInstalled(context, pkg) &&
+                    !isPackageStopped(context, pkg)
             }
         }
         

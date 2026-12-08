@@ -18,6 +18,7 @@
     <string name="tile_accessibility_off">Off</string>
     <string name="settings_export_config">Export Settings</string>
     <string name="settings_import_config">Import Settings</string>
+    <string name="settings_version_info">Version %1$s (Updated: %2$s)</string>
     <string name="settings_app_lists">App Lists</string>
     <string name="settings_show_closed_hidden">Show Closed &amp; Hidden Apps</string>
     <string name="settings_floating_button">Floating Button</string>

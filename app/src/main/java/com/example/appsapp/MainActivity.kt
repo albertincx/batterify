@@ -96,8 +96,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.main, menu)
+        // Show permission info when the app starts
+        //showPermissionInfoDialog()
         return true
     }
+
+//    override fun onCloseOptionsMenu(menu: Menu, itemId: Int): Boolean {
+        // Hide permission info when the window is closed
+  //      if (itemId == R.id.action_permission_info) {
+    //        showPermissionInfoDialog()
+      //  }
+        //return true
+    //}
+
+//    override fun onWindowClosed() {
+        // Hide permission info when the window is closed
+  //      showPermissionInfoDialog()
+    //    super.onWindowClosed()
+    //}
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
@@ -175,6 +191,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSettingsDialog() {
+        val versionInfo = getString(R.string.settings_version_info, BuildConfig.VERSION_NAME, BuildConfig.BUILD_TIME)
         val options = arrayOf(
             getString(R.string.settings_turn_off_screen),
             getString(R.string.settings_show_closed_hidden),
@@ -185,7 +202,8 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.settings_next_time),
             getString(R.string.settings_app_lists),
             getString(R.string.settings_export_config),
-            getString(R.string.settings_import_config)
+            getString(R.string.settings_import_config),
+            versionInfo
         )
 
         MaterialAlertDialogBuilder(this)

@@ -1,3 +1,7 @@
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -16,6 +20,10 @@ val computedVersionCode = if (versionParts.size >= 3) {
     10
 }
 
+val buildDate: String = SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'").apply {
+    timeZone = TimeZone.getTimeZone("UTC")
+}.format(Date())
+
 android {
     namespace = "com.example.appsapp"
     compileSdk = 37
@@ -26,6 +34,7 @@ android {
         targetSdk = 36
         versionCode = computedVersionCode
         versionName = computedVersionName
+        buildConfigField("String", "BUILD_TIME", "\"$buildDate\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -56,6 +65,7 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

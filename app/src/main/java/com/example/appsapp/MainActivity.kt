@@ -1,12 +1,17 @@
 package com.example.appsapp
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
 import android.widget.Toast
+import kotlin.math.abs
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.navigation.findNavController
 import androidx.navigation.ui.AppBarConfiguration
@@ -58,6 +63,66 @@ class MainActivity : AppCompatActivity() {
             )
         )
         setupActionBarWithNavController(navController, appBarConfiguration)
+        setupFloatingListsButton()
+        UpdateChecker.checkForUpdatesIfNeeded(this)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupFloatingListsButton() {
+        val fab = binding.appBarMain.fabAppLists
+        val prefs = getSharedPreferences("batterify_prefs", MODE_PRIVATE)
+        val isEnabled = prefs.getBoolean("show_in_app_lists_button", true)
+        fab.visibility = if (isEnabled) View.VISIBLE else View.GONE
+
+        fab.post {
+            val savedY = prefs.getFloat("in_app_lists_button_y", -1f)
+            if (savedY >= 0f) {
+                val minY = binding.appBarMain.toolbar.bottom.toFloat()
+                val maxY = ((fab.parent as? View)?.height ?: 0) - fab.height.toFloat()
+                if (maxY > minY) {
+                    fab.y = savedY.coerceIn(minY, maxY)
+                }
+            }
+        }
+
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var startRawY = 0f
+        var startViewY = 0f
+        var isDragging = false
+
+        fab.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawY = event.rawY
+                    startViewY = view.y
+                    isDragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.rawY - startRawY
+                    if (!isDragging && abs(dy) > touchSlop) {
+                        isDragging = true
+                    }
+                    if (isDragging) {
+                        val minY = binding.appBarMain.toolbar.bottom.toFloat()
+                        val maxY = ((view.parent as? View)?.height ?: 0) - view.height.toFloat()
+                        if (maxY > minY) {
+                            view.y = (startViewY + dy).coerceIn(minY, maxY)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (isDragging) {
+                        prefs.edit().putFloat("in_app_lists_button_y", view.y).apply()
+                    } else {
+                        AppListDialogHelper.showAppListsManagerDialog(this)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private fun isFirstLaunch(): Boolean {
@@ -196,6 +261,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.settings_turn_off_screen),
             getString(R.string.settings_show_closed_hidden),
             getString(R.string.settings_floating_button),
+            getString(R.string.settings_in_app_lists_button),
             getString(R.string.settings_theme),
             getString(R.string.settings_last_action_time),
             getString(R.string.settings_return_time),
@@ -213,13 +279,14 @@ class MainActivity : AppCompatActivity() {
                     0 -> showTurnOffScreenSetting()
                     1 -> showShowClosedHiddenSetting()
                     2 -> showFloatingButtonSetting()
-                    3 -> showThemeSelectionDialog()
-                    4 -> showNumericSettingDialog(R.string.settings_last_action_time, "last_action_time", 500, arrayOf("100", "200", "300", "400", "500"))
-                    5 -> showNumericSettingDialog(R.string.settings_return_time, "return_time", 300, arrayOf("100", "150", "200", "250", "300"))
-                    6 -> showNumericSettingDialog(R.string.settings_next_time, "next_time", 400, arrayOf("100", "200", "300", "400"))
-                    7 -> AppListDialogHelper.showAppListsManagerDialog(this)
-                    8 -> exportConfigLauncher.launch("batterify-settings.json")
-                    9 -> importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    3 -> showInAppListsButtonSetting()
+                    4 -> showThemeSelectionDialog()
+                    5 -> showNumericSettingDialog(R.string.settings_last_action_time, "last_action_time", 500, arrayOf("100", "200", "300", "400", "500"))
+                    6 -> showNumericSettingDialog(R.string.settings_return_time, "return_time", 300, arrayOf("100", "150", "200", "250", "300"))
+                    7 -> showNumericSettingDialog(R.string.settings_next_time, "next_time", 400, arrayOf("100", "200", "300", "400"))
+                    8 -> AppListDialogHelper.showAppListsManagerDialog(this)
+                    9 -> exportConfigLauncher.launch("batterify-settings.json")
+                    10 -> importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }
             }
             .setPositiveButton("OK", null)
@@ -303,6 +370,25 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("OK") { _, _ ->
                 recreate()
             }
+            .show()
+    }
+
+    private fun showInAppListsButtonSetting() {
+        val prefs = getSharedPreferences("batterify_prefs", MODE_PRIVATE)
+        val currentSetting = prefs.getBoolean("show_in_app_lists_button", true)
+        val options = arrayOf(getString(R.string.settings_in_app_lists_button))
+        val checkedItems = booleanArrayOf(currentSetting)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_in_app_lists_button)
+            .setMultiChoiceItems(options, checkedItems) { _, which, isChecked ->
+                if (which == 0) {
+                    prefs.edit().putBoolean("show_in_app_lists_button", isChecked).apply()
+                    binding.appBarMain.fabAppLists.visibility = if (isChecked) View.VISIBLE else View.GONE
+                    findViewById<View>(R.id.lists_button)?.visibility = if (isChecked) View.GONE else View.VISIBLE
+                }
+            }
+            .setPositiveButton("OK", null)
             .show()
     }
 

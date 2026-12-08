@@ -22,6 +22,11 @@
     <string name="settings_app_lists">App Lists</string>
     <string name="settings_show_closed_hidden">Show Closed &amp; Hidden Apps</string>
     <string name="settings_floating_button">Floating Button</string>
+    <string name="settings_in_app_lists_button">In-App Lists Button</string>
+    <string name="update_available_title">Update Available</string>
+    <string name="update_available_message">A new version (%1$s) is available (current: v%2$s).\n\nOpen GitHub Releases to download?</string>
+    <string name="update_download">Download</string>
+    <string name="update_later">Later</string>
     <string name="menu_history">History</string>
     <string name="menu_permission_info">Permission Info</string>
     <string name="kill_all">Kill All</string>

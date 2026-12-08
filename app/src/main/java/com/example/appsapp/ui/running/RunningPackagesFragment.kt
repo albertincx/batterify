@@ -66,6 +66,7 @@ class RunningPackagesFragment : Fragment() {
         listsButton.setOnClickListener {
             com.example.appsapp.AppListDialogHelper.showAppListsManagerDialog(requireContext())
         }
+        updateListsButtonVisibility()
 
         recyclerView.layoutManager = LinearLayoutManager(context)
 
@@ -174,6 +175,13 @@ class RunningPackagesFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         updatePermissionStatuses()
+        updateListsButtonVisibility()
+    }
+
+    private fun updateListsButtonVisibility() {
+        val prefs = requireContext().getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE)
+        val inAppButtonEnabled = prefs.getBoolean("show_in_app_lists_button", true)
+        listsButton.visibility = if (inAppButtonEnabled) View.GONE else View.VISIBLE
     }
 
     private fun updatePermissionStatuses() {

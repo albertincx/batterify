@@ -12,15 +12,17 @@ object BackupHelper {
 
         // 1. Batterify prefs (hidden packages & hidden marked packages)
         val batterifyPrefs = context.getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE)
-        val hiddenPackages = batterifyPrefs.getStringSet("hidden_packages", emptySet()) ?: emptySet()
-        val hiddenMarked = batterifyPrefs.getStringSet("hidden_marked_packages", emptySet()) ?: emptySet()
+        val hiddenPackages = RunningPackageHelper.getHiddenPackages(context)
+        val hiddenMarked = RunningPackageHelper.getHiddenMarkedPackages(context)
         val showClosedHidden = batterifyPrefs.getBoolean("show_closed_hidden", false)
+        val showInAppListsButton = batterifyPrefs.getBoolean("show_in_app_lists_button", true)
         val appListsStr = batterifyPrefs.getString("custom_app_lists", null)
 
         val batterifyObj = JSONObject().apply {
-            put("hidden_packages", JSONArray(hiddenPackages))
-            put("hidden_marked_packages", JSONArray(hiddenMarked))
+            put("hidden_packages", JSONArray(hiddenPackages.sorted()))
+            put("hidden_marked_packages", JSONArray(hiddenMarked.sorted()))
             put("show_closed_hidden", showClosedHidden)
+            put("show_in_app_lists_button", showInAppListsButton)
             if (appListsStr != null) {
                 put("custom_app_lists", JSONArray(appListsStr))
             }
@@ -49,11 +51,6 @@ object BackupHelper {
         }
         root.put("tab_filters", filtersObj)
 
-        // 4. History
-        val historyPrefs = context.getSharedPreferences("history_prefs", Context.MODE_PRIVATE)
-        val historyStr = historyPrefs.getString("history_list", "[]") ?: "[]"
-        root.put("history_list", JSONArray(historyStr))
-
         return root.toString(2)
     }
 
@@ -64,27 +61,31 @@ object BackupHelper {
             // 1. Batterify prefs
             if (root.has("batterify_prefs")) {
                 val batterifyObj = root.getJSONObject("batterify_prefs")
+                val bEdit = context.getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE).edit()
+
                 val hiddenArray = batterifyObj.optJSONArray("hidden_packages")
-                val hiddenSet = mutableSetOf<String>()
                 if (hiddenArray != null) {
+                    val hiddenSet = mutableSetOf<String>()
                     for (i in 0 until hiddenArray.length()) {
                         hiddenSet.add(hiddenArray.getString(i))
                     }
+                    bEdit.putStringSet("hidden_packages", hiddenSet)
                 }
 
                 val markedArray = batterifyObj.optJSONArray("hidden_marked_packages")
-                val markedSet = mutableSetOf<String>()
                 if (markedArray != null) {
+                    val markedSet = mutableSetOf<String>()
                     for (i in 0 until markedArray.length()) {
                         markedSet.add(markedArray.getString(i))
                     }
+                    bEdit.putStringSet("hidden_marked_packages", markedSet)
                 }
 
-                val bEdit = context.getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE).edit()
-                bEdit.putStringSet("hidden_packages", hiddenSet)
-                bEdit.putStringSet("hidden_marked_packages", markedSet)
                 if (batterifyObj.has("show_closed_hidden")) {
                     bEdit.putBoolean("show_closed_hidden", batterifyObj.getBoolean("show_closed_hidden"))
+                }
+                if (batterifyObj.has("show_in_app_lists_button")) {
+                    bEdit.putBoolean("show_in_app_lists_button", batterifyObj.getBoolean("show_in_app_lists_button"))
                 }
                 if (batterifyObj.has("custom_app_lists")) {
                     val appListsArray = batterifyObj.getJSONArray("custom_app_lists")
@@ -117,15 +118,6 @@ object BackupHelper {
                     }
                 }
                 filterEditor.apply()
-            }
-
-            // 4. History
-            if (root.has("history_list")) {
-                val historyArray = root.getJSONArray("history_list")
-                context.getSharedPreferences("history_prefs", Context.MODE_PRIVATE)
-                    .edit()
-                    .putString("history_list", historyArray.toString())
-                    .apply()
             }
 
             true

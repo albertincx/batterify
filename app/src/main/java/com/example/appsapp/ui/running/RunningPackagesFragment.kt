@@ -124,22 +124,25 @@ class RunningPackagesFragment : Fragment() {
                     adapter.updateFilter(position)
                     
                     val filterLayout = root.findViewById<View>(R.id.filter_layout)
-                    val savedFilter = getSavedFilterForTab(position)
-                    val savedHideGoogle = getSavedHideGoogleForTab(position)
-                    filterEditText.setText(savedFilter)
-                    isUpdatingFilterUi = true
-                    hideGoogleCheckBox.isChecked = savedHideGoogle
-                    isUpdatingFilterUi = false
-                    adapter.setFilter(savedFilter, savedHideGoogle)
+                    if (position == 2) {
+                        val savedFilter = getSavedFilterForTab(position)
+                        val savedHideGoogle = getSavedHideGoogleForTab(position)
+                        filterEditText.setText(savedFilter)
+                        isUpdatingFilterUi = true
+                        hideGoogleCheckBox.isChecked = savedHideGoogle
+                        isUpdatingFilterUi = false
+                        adapter.setFilter(savedFilter, savedHideGoogle)
+                        filterLayout.visibility = View.VISIBLE
+                    } else {
+                        adapter.setFilter("", false)
+                        filterLayout.visibility = View.GONE
+                    }
 
                     root.findViewById<View>(R.id.controls_layout).visibility = View.VISIBLE
                     root.findViewById<View>(R.id.bottom_buttons).visibility = View.VISIBLE
                     selectAllCheckBox.visibility = if (position == 1) View.GONE else View.VISIBLE
-                    if (position == 2) { // Hidden or Installed
-                        filterLayout.visibility = View.VISIBLE
+                    if (position == 1 || position == 2) { // Hidden or Installed
                         loadAllUserPackages()
-                    } else {
-                        filterLayout.visibility = View.GONE
                     }
                     updateFreezeButtonVisibility()
                 }
@@ -255,14 +258,18 @@ class RunningPackagesFragment : Fragment() {
         selectAllCheckBox.visibility = if (currentTab == 1) View.GONE else View.VISIBLE
         adapter.updateFilter(currentTab)
         
-        // Re-apply saved filter for this tab
-        val savedFilter = getSavedFilterForTab(currentTab)
-        val savedHideGoogle = getSavedHideGoogleForTab(currentTab)
-        filterEditText.setText(savedFilter)
-        isUpdatingFilterUi = true
-        hideGoogleCheckBox.isChecked = savedHideGoogle
-        isUpdatingFilterUi = false
-        adapter.setFilter(savedFilter, savedHideGoogle)
+        // Re-apply saved filter for Installed tab only (other tabs don't show the filter UI)
+        if (currentTab == 2) {
+            val savedFilter = getSavedFilterForTab(currentTab)
+            val savedHideGoogle = getSavedHideGoogleForTab(currentTab)
+            filterEditText.setText(savedFilter)
+            isUpdatingFilterUi = true
+            hideGoogleCheckBox.isChecked = savedHideGoogle
+            isUpdatingFilterUi = false
+            adapter.setFilter(savedFilter, savedHideGoogle)
+        } else {
+            adapter.setFilter("", false)
+        }
         updateFreezeButtonVisibility()
         
         if (currentTab == 1 || currentTab == 2) {

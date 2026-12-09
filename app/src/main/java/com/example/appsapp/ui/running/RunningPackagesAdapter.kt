@@ -27,6 +27,7 @@ class RunningPackagesAdapter(
 ) : RecyclerView.Adapter<RunningPackagesAdapter.RunningPackageViewHolder>() {
 
     private var filteredPackages: List<RunningPackage> = emptyList()
+    private var extraHiddenPackages: MutableList<RunningPackage> = mutableListOf()
     private var currentMode: Int = 0 // 0: All, 1: Hidden, 2: Installed
     private var filterPattern: Regex? = null
     private var hideGoogle: Boolean = false
@@ -70,21 +71,78 @@ class RunningPackagesAdapter(
                 allPackages.filter { !it.isFrozen && !it.isHidden }
             }
             1 -> {
-                // Show all hidden apps (from both running and full list)
-                val hiddenInRunning = allPackages.filter { it.isHidden }
-                val hiddenInUser = allUserPackages.filter { it.isHidden }
-                (hiddenInRunning + hiddenInUser).distinctBy { it.packageName }
+                // Show all hidden apps from running, user packages, and persisted hidden_packages
+                val persistedHidden = RunningPackageHelper.getHiddenPackages(context)
+                val hiddenMarked = RunningPackageHelper.getHiddenMarkedPackages(context)
+                val byPackage = LinkedHashMap<String, RunningPackage>()
+
+                allPackages.forEach { pkg ->
+                    val hidden = pkg.packageName in persistedHidden
+                    pkg.isHidden = hidden
+                    if (hidden && pkg.packageName !in byPackage) {
+                        byPackage[pkg.packageName] = pkg
+                    }
+                }
+                allUserPackages.forEach { pkg ->
+                    val hidden = pkg.packageName in persistedHidden
+                    pkg.isHidden = hidden
+                    if (hidden && pkg.packageName !in byPackage) {
+                        byPackage[pkg.packageName] = pkg
+                    }
+                }
+
+                val remainingExtras = extraHiddenPackages
+                    .filter { it.packageName in persistedHidden && it.packageName !in byPackage }
+                    .toMutableList()
+                remainingExtras.forEach {
+                    if (it.packageName !in byPackage) {
+                        byPackage[it.packageName] = it
+                    }
+                }
+
+                persistedHidden.forEach { pkgName ->
+                    if (pkgName !in byPackage) {
+                        val isInstalled = RunningPackageHelper.isPackageInstalled(context, pkgName)
+                        val isFrozen = !isInstalled || RunningPackageHelper.isPackageStopped(context, pkgName)
+                        val item = RunningPackage(
+                            packageName = pkgName,
+                            processName = pkgName,
+                            processId = -1,
+                            appName = RunningPackageHelper.getApplicationLabel(context, pkgName),
+                            isVisible = true,
+                            isSelected = !isFrozen && pkgName in hiddenMarked,
+                            isFrozen = isFrozen,
+                            frozenTimestamp = if (isFrozen) 1L else 0L,
+                            isHidden = true
+                        )
+                        remainingExtras.add(item)
+                        byPackage[pkgName] = item
+                    }
+                }
+                extraHiddenPackages = remainingExtras
+
+                byPackage.values.sortedWith(Comparator { p1, p2 ->
+                    if (p1.isFrozen != p2.isFrozen) {
+                        p1.isFrozen.compareTo(p2.isFrozen)
+                    } else {
+                        p1.appName.compareTo(p2.appName, ignoreCase = true)
+                    }
+                })
             }
             2 -> allUserPackages.filter { !it.isHidden }
             else -> emptyList()
         }
 
-        filteredPackages = baseList.filter { item ->
-            val excludedByRegex = filterPattern?.let { pattern ->
-                pattern.containsMatchIn(item.packageName) || pattern.containsMatchIn(item.appName)
-            } ?: false
-            val excludedByGoogle = hideGoogle && item.packageName.contains("com.google", ignoreCase = true)
-            !excludedByRegex && !excludedByGoogle
+        filteredPackages = if (mode == 2) {
+            baseList.filter { item ->
+                val excludedByRegex = filterPattern?.let { pattern ->
+                    pattern.containsMatchIn(item.packageName) || pattern.containsMatchIn(item.appName)
+                } ?: false
+                val excludedByGoogle = hideGoogle && item.packageName.contains("com.google", ignoreCase = true)
+                !excludedByRegex && !excludedByGoogle
+            }
+        } else {
+            baseList
         }
         notifyDataSetChanged()
     }
@@ -143,6 +201,7 @@ class RunningPackagesAdapter(
                     RunningPackageHelper.setPackageHiddenMarked(context, runningPackage.packageName, isChecked)
                     allPackages.find { it.packageName == runningPackage.packageName }?.isSelected = isChecked
                     allUserPackages.find { it.packageName == runningPackage.packageName }?.isSelected = isChecked
+                    extraHiddenPackages.find { it.packageName == runningPackage.packageName }?.isSelected = isChecked
                 }
                 onSelectionChanged()
             }
@@ -184,7 +243,7 @@ class RunningPackagesAdapter(
                         RunningPackageHelper.unhidePackage(context, runningPackage.packageName)
                     }
                     
-                    // Sync status in both master lists
+                    // Sync status in all master lists
                     allPackages.find { it.packageName == runningPackage.packageName }?.let {
                         it.isHidden = targetHidden
                         if (!targetHidden) it.isSelected = false
@@ -192,6 +251,9 @@ class RunningPackagesAdapter(
                     allUserPackages.find { it.packageName == runningPackage.packageName }?.let {
                         it.isHidden = targetHidden
                         if (!targetHidden) it.isSelected = false
+                    }
+                    if (!targetHidden) {
+                        extraHiddenPackages.removeAll { it.packageName == runningPackage.packageName }
                     }
                     
                     updateFilter(currentMode)
@@ -275,6 +337,11 @@ class RunningPackagesAdapter(
                 it.isSelected = isSelected
             }
         }
+        extraHiddenPackages.forEach {
+            if (it.packageName in packageSet && !it.isFrozen) {
+                it.isSelected = isSelected
+            }
+        }
     }
 
     fun getSelectedPackages(): List<RunningPackage> {
@@ -284,7 +351,7 @@ class RunningPackagesAdapter(
             } else {
                 allPackages.filter { it.isSelected && !it.isFrozen && !it.isHidden }
             }
-            1 -> (allPackages + allUserPackages)
+            1 -> (allPackages + allUserPackages + extraHiddenPackages)
                 .distinctBy { it.packageName }
                 .filter { it.isSelected && !it.isFrozen && it.isHidden }
             2 -> allUserPackages.filter { it.isSelected && !it.isFrozen && !it.isHidden }
@@ -299,7 +366,7 @@ class RunningPackagesAdapter(
             } else {
                 allPackages.any { !it.isFrozen && !it.isHidden }
             }
-            1 -> (allPackages + allUserPackages).any { !it.isFrozen && it.isHidden }
+            1 -> (allPackages + allUserPackages + extraHiddenPackages).any { !it.isFrozen && it.isHidden }
             2 -> allUserPackages.any { !it.isFrozen && !it.isHidden }
             else -> false
         }
@@ -318,6 +385,17 @@ class RunningPackagesAdapter(
 
         // Update in user apps list
         allUserPackages.find { it.packageName == packageName }?.let { pkg ->
+            pkg.isFrozen = true
+            pkg.isSelected = false
+            pkg.frozenTimestamp = System.currentTimeMillis()
+            if (!recordedInHistory) {
+                HistoryHelper.addHistory(context, pkg.appName, pkg.packageName)
+                recordedInHistory = true
+            }
+        }
+
+        // Update in extra hidden list
+        extraHiddenPackages.find { it.packageName == packageName }?.let { pkg ->
             pkg.isFrozen = true
             pkg.isSelected = false
             pkg.frozenTimestamp = System.currentTimeMillis()

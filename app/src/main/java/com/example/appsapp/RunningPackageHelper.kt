@@ -215,7 +215,7 @@ class RunningPackageHelper {
             setPackageHiddenMarked(context, packageName, false)
         }
 
-        private fun getHiddenPackages(context: Context): Set<String> {
+        fun getHiddenPackages(context: Context): Set<String> {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return prefs.getStringSet(HIDDEN_PACKAGES_KEY, emptySet())?.toSet() ?: emptySet()
         }

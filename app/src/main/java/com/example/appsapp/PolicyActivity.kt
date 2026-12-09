@@ -1,12 +1,24 @@
 package com.example.appsapp
 
+import android.content.res.Resources
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 
 class PolicyActivity : AppCompatActivity() {
+
+    private var wrappedResources: Resources? = null
+
+    override fun getResources(): Resources {
+        val base = super.getResources()
+        val current = wrappedResources
+        if (current != null) return current
+        return LocalTranslationManager.wrapResources(base).also { wrappedResources = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        LocalTranslationManager.installViewTranslationFactory(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_policy)
 

@@ -7,6 +7,7 @@ class AppsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         BackupHelper.autoRestoreIfNeeded(this)
+        LocalTranslationManager.initFromCache(this)
         applyTheme()
     }
 

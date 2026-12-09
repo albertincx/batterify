@@ -3,6 +3,7 @@ package com.example.appsapp
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -41,6 +42,51 @@ object UpdateChecker {
                 }
             } catch (_: Exception) {
                 // Ignore network errors silently during background check
+            }
+        }
+    }
+
+    fun checkForUpdatesManually(activity: AppCompatActivity, onFinished: () -> Unit = {}) {
+        val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        activity.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val release = fetchLatestRelease()
+                if (release == null) {
+                    withContext(Dispatchers.Main) {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            Toast.makeText(activity, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    return@launch
+                }
+
+                prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+                val remoteVersion = release.tagName.removePrefix("v").removePrefix("V")
+                withContext(Dispatchers.Main) {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        if (isNewerVersion(remoteVersion, BuildConfig.VERSION_NAME)) {
+                            showUpdateDialog(activity, release)
+                        } else {
+                            Toast.makeText(
+                                activity,
+                                activity.getString(R.string.update_up_to_date, BuildConfig.VERSION_NAME),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(activity, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        onFinished()
+                    }
+                }
             }
         }
     }

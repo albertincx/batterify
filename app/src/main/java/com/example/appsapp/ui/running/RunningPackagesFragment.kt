@@ -40,8 +40,10 @@ class RunningPackagesFragment : Fragment() {
     private lateinit var tabLayout: TabLayout
     private lateinit var filterEditText: EditText
     private lateinit var filterButton: Button
+    private lateinit var hideGoogleCheckBox: CheckBox
     private lateinit var adapter: RunningPackagesAdapter
     private var isInitialLoad = true
+    private var isUpdatingFilterUi = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -62,6 +64,7 @@ class RunningPackagesFragment : Fragment() {
         tabLayout = root.findViewById(R.id.tabLayout)
         filterEditText = root.findViewById(R.id.filterEditText)
         filterButton = root.findViewById(R.id.filter_button)
+        hideGoogleCheckBox = root.findViewById(R.id.hideGoogleCheckBox)
 
         listsButton.setOnClickListener {
             com.example.appsapp.AppListDialogHelper.showAppListsManagerDialog(requireContext())
@@ -84,6 +87,14 @@ class RunningPackagesFragment : Fragment() {
 
         filterButton.setOnClickListener {
             applyCurrentFilter()
+        }
+
+        hideGoogleCheckBox.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingFilterUi && ::adapter.isInitialized) {
+                val currentTab = tabLayout.selectedTabPosition
+                saveHideGoogleForTab(currentTab, isChecked)
+                adapter.setHideGoogle(isChecked)
+            }
         }
 
         accessibilityButton.setOnClickListener {
@@ -114,11 +125,16 @@ class RunningPackagesFragment : Fragment() {
                     
                     val filterLayout = root.findViewById<View>(R.id.filter_layout)
                     val savedFilter = getSavedFilterForTab(position)
+                    val savedHideGoogle = getSavedHideGoogleForTab(position)
                     filterEditText.setText(savedFilter)
-                    adapter.setFilter(savedFilter)
+                    isUpdatingFilterUi = true
+                    hideGoogleCheckBox.isChecked = savedHideGoogle
+                    isUpdatingFilterUi = false
+                    adapter.setFilter(savedFilter, savedHideGoogle)
 
                     root.findViewById<View>(R.id.controls_layout).visibility = View.VISIBLE
                     root.findViewById<View>(R.id.bottom_buttons).visibility = View.VISIBLE
+                    selectAllCheckBox.visibility = if (position == 1) View.GONE else View.VISIBLE
                     if (position == 2) { // Hidden or Installed
                         filterLayout.visibility = View.VISIBLE
                         loadAllUserPackages()
@@ -142,9 +158,11 @@ class RunningPackagesFragment : Fragment() {
     private fun applyCurrentFilter() {
         if (::adapter.isInitialized) {
             val filter = filterEditText.text.toString()
+            val hideGoogle = hideGoogleCheckBox.isChecked
             val currentTab = tabLayout.selectedTabPosition
             saveFilterForTab(currentTab, filter)
-            adapter.setFilter(filter)
+            saveHideGoogleForTab(currentTab, hideGoogle)
+            adapter.setFilter(filter, hideGoogle)
         }
     }
 
@@ -156,6 +174,16 @@ class RunningPackagesFragment : Fragment() {
     private fun getSavedFilterForTab(tabIndex: Int): String {
         val prefs = requireContext().getSharedPreferences("tab_filters", Context.MODE_PRIVATE)
         return prefs.getString("filter_tab_$tabIndex", "") ?: ""
+    }
+
+    private fun saveHideGoogleForTab(tabIndex: Int, hideGoogle: Boolean) {
+        val prefs = requireContext().getSharedPreferences("tab_filters", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("hide_google_tab_$tabIndex", hideGoogle).apply()
+    }
+
+    private fun getSavedHideGoogleForTab(tabIndex: Int): Boolean {
+        val prefs = requireContext().getSharedPreferences("tab_filters", Context.MODE_PRIVATE)
+        return prefs.getBoolean("hide_google_tab_$tabIndex", false)
     }
 
     private fun observeFreezeStatus() {
@@ -224,12 +252,17 @@ class RunningPackagesFragment : Fragment() {
         )
         recyclerView.adapter = adapter
         val currentTab = tabLayout.selectedTabPosition
+        selectAllCheckBox.visibility = if (currentTab == 1) View.GONE else View.VISIBLE
         adapter.updateFilter(currentTab)
         
         // Re-apply saved filter for this tab
         val savedFilter = getSavedFilterForTab(currentTab)
+        val savedHideGoogle = getSavedHideGoogleForTab(currentTab)
         filterEditText.setText(savedFilter)
-        adapter.setFilter(savedFilter)
+        isUpdatingFilterUi = true
+        hideGoogleCheckBox.isChecked = savedHideGoogle
+        isUpdatingFilterUi = false
+        adapter.setFilter(savedFilter, savedHideGoogle)
         updateFreezeButtonVisibility()
         
         if (currentTab == 1 || currentTab == 2) {

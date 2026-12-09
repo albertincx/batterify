@@ -29,6 +29,7 @@ class RunningPackagesAdapter(
     private var filteredPackages: List<RunningPackage> = emptyList()
     private var currentMode: Int = 0 // 0: All, 1: Hidden, 2: Installed
     private var filterPattern: Regex? = null
+    private var hideGoogle: Boolean = false
     private var showClosedAndHidden: Boolean = false
 
     init {
@@ -42,12 +43,18 @@ class RunningPackagesAdapter(
         }
     }
 
-    fun setFilter(regex: String) {
+    fun setFilter(regex: String, hideGoogle: Boolean = this.hideGoogle) {
+        this.hideGoogle = hideGoogle
         filterPattern = try {
             if (regex.isNotEmpty()) Regex(regex, RegexOption.IGNORE_CASE) else null
         } catch (e: Exception) {
             null
         }
+        updateFilter(currentMode)
+    }
+
+    fun setHideGoogle(hideGoogle: Boolean) {
+        this.hideGoogle = hideGoogle
         updateFilter(currentMode)
     }
 
@@ -72,13 +79,12 @@ class RunningPackagesAdapter(
             else -> emptyList()
         }
 
-        filteredPackages = if (filterPattern != null) {
-            baseList.filter { item ->
-                !(filterPattern!!.containsMatchIn(item.packageName) || 
-                  filterPattern!!.containsMatchIn(item.appName))
-            }
-        } else {
-            baseList
+        filteredPackages = baseList.filter { item ->
+            val excludedByRegex = filterPattern?.let { pattern ->
+                pattern.containsMatchIn(item.packageName) || pattern.containsMatchIn(item.appName)
+            } ?: false
+            val excludedByGoogle = hideGoogle && item.packageName.contains("com.google", ignoreCase = true)
+            !excludedByRegex && !excludedByGoogle
         }
         notifyDataSetChanged()
     }
@@ -281,7 +287,7 @@ class RunningPackagesAdapter(
             1 -> (allPackages + allUserPackages)
                 .distinctBy { it.packageName }
                 .filter { it.isSelected && !it.isFrozen && it.isHidden }
-            3 -> allUserPackages.filter { it.isSelected && !it.isFrozen && !it.isHidden }
+            2 -> allUserPackages.filter { it.isSelected && !it.isFrozen && !it.isHidden }
             else -> emptyList()
         }
     }
@@ -294,18 +300,20 @@ class RunningPackagesAdapter(
                 allPackages.any { !it.isFrozen && !it.isHidden }
             }
             1 -> (allPackages + allUserPackages).any { !it.isFrozen && it.isHidden }
-            3 -> allUserPackages.any { !it.isFrozen && !it.isHidden }
+            2 -> allUserPackages.any { !it.isFrozen && !it.isHidden }
             else -> false
         }
     }
 
     fun updatePackageFrozen(packageName: String): Int {
+        var recordedInHistory = false
         // Update in master list
         allPackages.find { it.packageName == packageName }?.let { pkg ->
             pkg.isFrozen = true
             pkg.isSelected = false
             pkg.frozenTimestamp = System.currentTimeMillis()
             HistoryHelper.addHistory(context, pkg.appName, pkg.packageName)
+            recordedInHistory = true
         }
 
         // Update in user apps list
@@ -313,6 +321,9 @@ class RunningPackagesAdapter(
             pkg.isFrozen = true
             pkg.isSelected = false
             pkg.frozenTimestamp = System.currentTimeMillis()
+            if (!recordedInHistory) {
+                HistoryHelper.addHistory(context, pkg.appName, pkg.packageName)
+            }
         }
 
         // Re-sort user apps list

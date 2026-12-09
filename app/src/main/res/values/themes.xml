@@ -16,7 +16,8 @@
         <item name="colorOnError">@color/white</item>
 
         <!-- Status bar color. -->
-        <item name="android:statusBarColor">?attr/colorPrimary</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
     </style>
 
     <style name="Theme.AppsApp.NoActionBar" parent="Theme.AppsApp">
@@ -24,7 +25,9 @@
         <item name="windowNoTitle">true</item>
     </style>
 
-    <style name="Theme.AppsApp.AppBarOverlay" parent="ThemeOverlay.Material3.Dark.ActionBar" />
+    <style name="Theme.AppsApp.AppBarOverlay" parent="ThemeOverlay.Material3.ActionBar">
+        <item name="colorControlNormal">?attr/colorOnSurface</item>
+    </style>
 
-    <style name="Theme.AppsApp.PopupOverlay" parent="ThemeOverlay.Material3.Light" />
+    <style name="Theme.AppsApp.PopupOverlay" parent="ThemeOverlay.Material3" />
 </resources>

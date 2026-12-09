@@ -42,8 +42,9 @@ object BackupHelper {
         val filterPrefs = context.getSharedPreferences("tab_filters", Context.MODE_PRIVATE)
         val filtersObj = JSONObject()
         filterPrefs.all.forEach { (key, value) ->
-            if (value is String) {
-                filtersObj.put(key, value)
+            when (value) {
+                is String -> filtersObj.put(key, value)
+                is Boolean -> filtersObj.put(key, value)
             }
         }
         root.put("tab_filters", filtersObj)
@@ -109,7 +110,11 @@ object BackupHelper {
                 val filtersObj = root.getJSONObject("tab_filters")
                 val filterEditor = context.getSharedPreferences("tab_filters", Context.MODE_PRIVATE).edit()
                 filtersObj.keys().forEach { key ->
-                    filterEditor.putString(key, filtersObj.getString(key))
+                    val value = filtersObj.get(key)
+                    when (value) {
+                        is Boolean -> filterEditor.putBoolean(key, value)
+                        else -> filterEditor.putString(key, value.toString())
+                    }
                 }
                 filterEditor.apply()
             }

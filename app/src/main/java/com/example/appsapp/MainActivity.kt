@@ -2,6 +2,7 @@ package com.example.appsapp
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -18,16 +19,22 @@ import androidx.navigation.ui.AppBarConfiguration
 import androidx.navigation.ui.navigateUp
 import androidx.navigation.ui.setupActionBarWithNavController
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import com.example.appsapp.databinding.ActivityMainBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import org.json.JSONArray
-import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var appBarConfiguration: AppBarConfiguration
     private lateinit var binding: ActivityMainBinding
+    private var wrappedResources: Resources? = null
+    private var mainContentInitialized = false
+
+    override fun getResources(): Resources {
+        val base = super.getResources()
+        val current = wrappedResources
+        if (current != null) return current
+        return LocalTranslationManager.wrapResources(base).also { wrappedResources = it }
+    }
 
     private val exportConfigLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -42,8 +49,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        LocalTranslationManager.installViewTranslationFactory(this)
         super.onCreate(savedInstanceState)
         BackupHelper.autoRestoreIfNeeded(this)
+
+        if (LocalTranslationManager.shouldPrepareTranslations(this)) {
+            setContentView(R.layout.layout_translation_loading)
+            LocalTranslationManager.prepareTranslationsIfSupported(this) {
+                if (!isFinishing && !isDestroyed) {
+                    initMainContent()
+                }
+            }
+        } else {
+            initMainContent()
+        }
+    }
+
+    private fun initMainContent() {
+        if (mainContentInitialized) return
+        mainContentInitialized = true
 
         if (isFirstLaunch()) {
             showFirstLaunchDialog()
@@ -75,13 +99,18 @@ class MainActivity : AppCompatActivity() {
         fab.visibility = if (isEnabled) View.VISIBLE else View.GONE
 
         fab.post {
+            val parentHeight = (fab.parent as? View)?.height ?: 0
             val savedY = prefs.getFloat("in_app_lists_button_y", -1f)
             if (savedY >= 0f) {
                 val minY = binding.appBarMain.toolbar.bottom.toFloat()
-                val maxY = ((fab.parent as? View)?.height ?: 0) - fab.height.toFloat()
+                val maxY = parentHeight - fab.height.toFloat()
                 if (maxY > minY) {
                     fab.y = savedY.coerceIn(minY, maxY)
                 }
+            }
+            if (parentHeight > 0 && fab.height > 0) {
+                val offsetY = ((fab.y + fab.height / 2f) - (parentHeight / 2f)).toInt()
+                prefs.edit().putInt("in_app_lists_button_offset_y", offsetY).apply()
             }
         }
 
@@ -114,7 +143,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (isDragging) {
-                        prefs.edit().putFloat("in_app_lists_button_y", view.y).apply()
+                        val parentHeight = (view.parent as? View)?.height ?: 0
+                        val editor = prefs.edit().putFloat("in_app_lists_button_y", view.y)
+                        if (parentHeight > 0 && view.height > 0) {
+                            val offsetY = ((view.y + view.height / 2f) - (parentHeight / 2f)).toInt()
+                            editor.putInt("in_app_lists_button_offset_y", offsetY)
+                        }
+                        editor.apply()
                     } else {
                         AppListDialogHelper.showAppListsManagerDialog(this)
                     }
@@ -150,7 +185,9 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setNeutralButton("Privacy Policy") { _, _ ->
-                startActivity(Intent(this, PolicyActivity::class.java))
+                showPrivacyPolicyDialog {
+                    showFirstLaunchDialog()
+                }
             }
             .setNegativeButton("Cancel") { _, _ ->
                 finish()
@@ -161,8 +198,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.main, menu)
-        // Show permission info when the app starts
-        //showPermissionInfoDialog()
+        LocalTranslationManager.translateMenu(
+            this,
+            menu,
+            mapOf(
+                R.id.action_history to R.string.menu_history,
+                R.id.action_settings to R.string.action_settings,
+                R.id.action_permission_info to R.string.menu_permission_info,
+                R.id.action_policy to R.string.privacy_policy_title
+            )
+        )
         return true
     }
 
@@ -183,7 +228,7 @@ class MainActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             R.id.action_history -> {
-                showHistoryDialog()
+                HistoryDialogHelper.show(this)
                 true
             }
             R.id.action_settings -> {
@@ -195,7 +240,7 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             R.id.action_policy -> {
-                startActivity(Intent(this, PolicyActivity::class.java))
+                showPrivacyPolicyDialog()
                 true
             }
             else -> super.onOptionsItemSelected(item)
@@ -255,42 +300,45 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showSettingsDialog() {
-        val versionInfo = getString(R.string.settings_version_info, BuildConfig.VERSION_NAME, BuildConfig.BUILD_TIME)
-        val options = arrayOf(
-            getString(R.string.settings_turn_off_screen),
-            getString(R.string.settings_show_closed_hidden),
-            getString(R.string.settings_floating_button),
-            getString(R.string.settings_in_app_lists_button),
-            getString(R.string.settings_theme),
-            getString(R.string.settings_last_action_time),
-            getString(R.string.settings_return_time),
-            getString(R.string.settings_next_time),
-            getString(R.string.settings_app_lists),
-            getString(R.string.settings_export_config),
-            getString(R.string.settings_import_config),
-            versionInfo
-        )
+    private fun showPrivacyPolicyDialog(onDismiss: (() -> Unit)? = null) {
+        val view = layoutInflater.inflate(R.layout.dialog_privacy_policy, null)
+        val btnOpenSourceCode = view.findViewById<View>(R.id.btnOpenSourceCode)
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.action_settings)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showTurnOffScreenSetting()
-                    1 -> showShowClosedHiddenSetting()
-                    2 -> showFloatingButtonSetting()
-                    3 -> showInAppListsButtonSetting()
-                    4 -> showThemeSelectionDialog()
-                    5 -> showNumericSettingDialog(R.string.settings_last_action_time, "last_action_time", 500, arrayOf("100", "200", "300", "400", "500"))
-                    6 -> showNumericSettingDialog(R.string.settings_return_time, "return_time", 300, arrayOf("100", "150", "200", "250", "300"))
-                    7 -> showNumericSettingDialog(R.string.settings_next_time, "next_time", 400, arrayOf("100", "200", "300", "400"))
-                    8 -> AppListDialogHelper.showAppListsManagerDialog(this)
-                    9 -> exportConfigLauncher.launch("batterify-settings.json")
-                    10 -> importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                }
+        btnOpenSourceCode.setOnClickListener {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.privacy_policy_source_url)))
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Unable to open browser", Toast.LENGTH_SHORT).show()
             }
-            .setPositiveButton("OK", null)
-            .show()
+        }
+
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.privacy_policy_title)
+            .setView(view)
+            .setPositiveButton("Close", null)
+
+        if (onDismiss != null) {
+            builder.setOnDismissListener { onDismiss() }
+        }
+
+        builder.show()
+    }
+
+    private fun showSettingsDialog() {
+        SettingsDialogHelper.show(
+            activity = this,
+            onInAppListsButtonChanged = { isChecked ->
+                binding.appBarMain.fabAppLists.visibility = if (isChecked) View.VISIBLE else View.GONE
+                findViewById<View>(R.id.lists_button)?.visibility = if (isChecked) View.GONE else View.VISIBLE
+            },
+            onExportRequested = {
+                exportConfigLauncher.launch("batterify-settings.json")
+            },
+            onImportRequested = {
+                importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
+        )
     }
 
     private fun exportConfiguration(uri: Uri) {
@@ -322,204 +370,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showNumericSettingDialog(titleRes: Int, key: String, defaultValue: Int, options: Array<String>) {
-        val sharedPref = getSharedPreferences("settings", MODE_PRIVATE)
-        val currentValue = sharedPref.getInt(key, defaultValue)
-        val currentIndex = options.indexOf(currentValue.toString()).coerceAtLeast(0)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(titleRes)
-            .setSingleChoiceItems(options, currentIndex) { dialog, which ->
-                sharedPref.edit().putInt(key, options[which].toInt()).apply()
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showTurnOffScreenSetting() {
-        val sharedPref = getSharedPreferences("settings", MODE_PRIVATE)
-        val currentSetting = sharedPref.getBoolean("turn_off_screen", false)
-        val options = arrayOf(getString(R.string.settings_turn_off_screen))
-        val checkedItems = booleanArrayOf(currentSetting)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_turn_off_screen)
-            .setMultiChoiceItems(options, checkedItems) { _, which, isChecked ->
-                if (which == 0) {
-                    sharedPref.edit().putBoolean("turn_off_screen", isChecked).apply()
-                }
-            }
-            .setPositiveButton("OK", null)
-            .show()
-    }
-
-    private fun showShowClosedHiddenSetting() {
-        val prefs = getSharedPreferences("batterify_prefs", MODE_PRIVATE)
-        val currentSetting = prefs.getBoolean("show_closed_hidden", false)
-        val options = arrayOf(getString(R.string.settings_show_closed_hidden))
-        val checkedItems = booleanArrayOf(currentSetting)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_show_closed_hidden)
-            .setMultiChoiceItems(options, checkedItems) { _, which, isChecked ->
-                if (which == 0) {
-                    prefs.edit().putBoolean("show_closed_hidden", isChecked).apply()
-                }
-            }
-            .setPositiveButton("OK") { _, _ ->
-                recreate()
-            }
-            .show()
-    }
-
-    private fun showInAppListsButtonSetting() {
-        val prefs = getSharedPreferences("batterify_prefs", MODE_PRIVATE)
-        val currentSetting = prefs.getBoolean("show_in_app_lists_button", true)
-        val options = arrayOf(getString(R.string.settings_in_app_lists_button))
-        val checkedItems = booleanArrayOf(currentSetting)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_in_app_lists_button)
-            .setMultiChoiceItems(options, checkedItems) { _, which, isChecked ->
-                if (which == 0) {
-                    prefs.edit().putBoolean("show_in_app_lists_button", isChecked).apply()
-                    binding.appBarMain.fabAppLists.visibility = if (isChecked) View.VISIBLE else View.GONE
-                    findViewById<View>(R.id.lists_button)?.visibility = if (isChecked) View.GONE else View.VISIBLE
-                }
-            }
-            .setPositiveButton("OK", null)
-            .show()
-    }
-
-    private fun showFloatingButtonSetting() {
-        val overlayPermission = FloatingButtonService.isOverlayPermissionGranted(this)
-        val overlayRunning = FloatingButtonService.isRunning(this)
-
-        val statusText = when {
-            overlayRunning -> "Status: Active (On)"
-            overlayPermission -> "Status: Inactive (Off)"
-            else -> "Status: Permission required"
-        }
-
-        val actionText = when {
-            overlayRunning -> "Turn Off Floating Button"
-            overlayPermission -> "Turn On Floating Button"
-            else -> "Grant Overlay Permission"
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_floating_button)
-            .setMessage("$statusText\n\nEnable floating button over other apps for quick force stop.")
-            .setPositiveButton(actionText) { _, _ ->
-                if (!overlayPermission) {
-                    Toast.makeText(this, "Grant Overlay permission for floating button", Toast.LENGTH_LONG).show()
-                    val intent = Intent(
-                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                    startActivity(intent)
-                } else {
-                    if (overlayRunning) {
-                        FloatingButtonService.stopService(this)
-                        Toast.makeText(this, "Floating button stopped", Toast.LENGTH_SHORT).show()
-                    } else {
-                        FloatingButtonService.startService(this)
-                        Toast.makeText(this, "Floating button started", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showHistoryDialog() {
-        val history = HistoryHelper.getHistory(this)
-        if (history.isEmpty()) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.menu_history)
-                .setMessage("No history recorded yet.")
-                .setPositiveButton("OK", null)
-                .show()
-            return
-        }
-
-        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
-        val items = history.map { item ->
-            val dateStr = dateFormat.format(java.util.Date(item.timestamp))
-            "${item.appName}\n${item.packageName}\nStopped: $dateStr"
-        }.toTypedArray()
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.menu_history)
-            .setItems(items) { _, which ->
-                val selectedItem = history[which]
-                val options = arrayOf("Copy Package", "Open App Info")
-                MaterialAlertDialogBuilder(this)
-                    .setTitle(selectedItem.appName)
-                    .setItems(options) { _, optionWhich ->
-                        when (optionWhich) {
-                            0 -> {
-                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("package name", selectedItem.packageName)
-                                clipboard.setPrimaryClip(clip)
-                                Toast.makeText(this, "Copied: ${selectedItem.packageName}", Toast.LENGTH_SHORT).show()
-                            }
-                            1 -> {
-                                try {
-                                    val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = Uri.parse("package:${selectedItem.packageName}")
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    startActivity(intent)
-                                } catch (e: Exception) {
-                                    Toast.makeText(this, "Could not open app info", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    }
-                    .show()
-            }
-            .setNeutralButton("Clear History") { _, _ ->
-                HistoryHelper.clearHistory(this)
-                Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
-            }
-            .setPositiveButton("Close", null)
-            .show()
-    }
-
-    private fun showThemeSelectionDialog() {
-        val sharedPref = getSharedPreferences("settings", MODE_PRIVATE)
-        val currentTheme = sharedPref.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        
-        val themes = arrayOf(
-            getString(R.string.theme_light),
-            getString(R.string.theme_dark),
-            getString(R.string.theme_system)
-        )
-        
-        val themeModes = intArrayOf(
-            AppCompatDelegate.MODE_NIGHT_NO,
-            AppCompatDelegate.MODE_NIGHT_YES,
-            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        )
-        
-        var checkedItem = themeModes.indexOf(currentTheme)
-        if (checkedItem == -1) checkedItem = 2 // Default to system
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_theme)
-            .setSingleChoiceItems(themes, checkedItem) { dialog, which ->
-                val selectedMode = themeModes[which]
-                sharedPref.edit().putInt("theme_mode", selectedMode).apply()
-                AppCompatDelegate.setDefaultNightMode(selectedMode)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     override fun onSupportNavigateUp(): Boolean {
+        if (!mainContentInitialized) return super.onSupportNavigateUp()
         val navController = findNavController(R.id.nav_host_fragment_content_main)
         return navController.navigateUp(appBarConfiguration) || super.onSupportNavigateUp()
     }

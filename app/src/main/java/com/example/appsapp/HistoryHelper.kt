@@ -53,6 +53,23 @@ object HistoryHelper {
         return history
     }
 
+    fun removeHistoryItem(context: Context, packageName: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val history = getHistory(context).toMutableList()
+        history.removeAll { it.packageName == packageName }
+
+        val jsonArray = JSONArray()
+        history.forEach {
+            val jsonObject = JSONObject()
+            jsonObject.put("appName", it.appName)
+            jsonObject.put("packageName", it.packageName)
+            jsonObject.put("timestamp", it.timestamp)
+            jsonArray.put(jsonObject)
+        }
+
+        prefs.edit().putString(KEY_HISTORY, jsonArray.toString()).apply()
+    }
+
     fun clearHistory(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().remove(KEY_HISTORY).apply()

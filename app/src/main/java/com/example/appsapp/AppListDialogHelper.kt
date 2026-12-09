@@ -1,8 +1,11 @@
 package com.example.appsapp
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.provider.Settings
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.EditText
@@ -19,7 +22,7 @@ object AppListDialogHelper {
     fun showAppListsManagerDialog(context: Context, onUpdated: (() -> Unit)? = null) {
         val lists = AppListHelper.getAppLists(context)
         if (lists.isEmpty()) {
-            MaterialAlertDialogBuilder(context)
+            val emptyDialog = MaterialAlertDialogBuilder(context)
                 .setTitle("App Lists")
                 .setMessage("No app lists created yet. You can create lists to group apps and stop them all at once.")
                 .setPositiveButton("+ Create List") { _, _ ->
@@ -28,7 +31,8 @@ object AppListDialogHelper {
                     }
                 }
                 .setNegativeButton("Close", null)
-                .show()
+                .create()
+            showWithFabVerticalSync(context, emptyDialog)
             return
         }
 
@@ -85,7 +89,7 @@ object AppListDialogHelper {
             .setNegativeButton("Close", null)
             .create()
 
-        dialog.show()
+        showWithFabVerticalSync(context, dialog)
     }
 
     fun showListActionsDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
@@ -96,7 +100,7 @@ object AppListDialogHelper {
             "Delete List"
         )
 
-        MaterialAlertDialogBuilder(context)
+        val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(appList.name)
             .setItems(options) { _, which ->
                 when (which) {
@@ -117,7 +121,8 @@ object AppListDialogHelper {
             .setNegativeButton("Back") { _, _ ->
                 showAppListsManagerDialog(context, onUpdated)
             }
-            .show()
+            .create()
+        showWithFabVerticalSync(context, dialog)
     }
 
     fun showViewListDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
@@ -175,7 +180,7 @@ object AppListDialogHelper {
             addView(container)
         }
 
-        MaterialAlertDialogBuilder(context)
+        val dialog = MaterialAlertDialogBuilder(context)
             .setTitle("${currentList.name} (${currentList.packages.size})")
             .setView(scrollView)
             .setPositiveButton("Kill All") { _, _ ->
@@ -185,7 +190,8 @@ object AppListDialogHelper {
             .setNegativeButton("Back") { _, _ ->
                 showAppListsManagerDialog(context, onUpdated)
             }
-            .show()
+            .create()
+        showWithFabVerticalSync(context, dialog)
     }
 
     private fun startFreezingActiveList(context: Context, appList: AppList, activePackages: List<String>): Boolean {
@@ -215,7 +221,7 @@ object AppListDialogHelper {
             addView(editText)
         }
 
-        MaterialAlertDialogBuilder(context)
+        val dialog = MaterialAlertDialogBuilder(context)
             .setTitle("Create App List")
             .setView(container)
             .setPositiveButton("Create") { _, _ ->
@@ -227,7 +233,8 @@ object AppListDialogHelper {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        showWithFabVerticalSync(context, dialog)
     }
 
     fun showAddToListDialog(context: Context, packageName: String, appName: String, onDone: (() -> Unit)? = null) {
@@ -241,7 +248,7 @@ object AppListDialogHelper {
             checkedItems[i + 1] = lists[i].packages.contains(packageName)
         }
 
-        MaterialAlertDialogBuilder(context)
+        val dialog = MaterialAlertDialogBuilder(context)
             .setTitle("Add '$appName' to list")
             .setMultiChoiceItems(options.toTypedArray(), checkedItems) { dialog, which, _ ->
                 if (which == 0) {
@@ -259,6 +266,42 @@ object AppListDialogHelper {
             .setPositiveButton("Done") { _, _ ->
                 onDone?.invoke()
             }
-            .show()
+            .create()
+        showWithFabVerticalSync(context, dialog)
+    }
+
+    private fun showWithFabVerticalSync(context: Context, dialog: AlertDialog) {
+        val offsetY = getFabVerticalOffset(context)
+        if (offsetY != null) {
+            dialog.window?.let { window ->
+                val params = window.attributes
+                params.gravity = Gravity.CENTER
+                params.y = offsetY
+                window.attributes = params
+            }
+        }
+        dialog.show()
+    }
+
+    private fun getFabVerticalOffset(context: Context): Int? {
+        val fab = findActivity(context)?.findViewById<View>(R.id.fabAppLists)
+        val parent = fab?.parent as? View
+        if (fab != null && parent != null && fab.visibility == View.VISIBLE && fab.height > 0 && parent.height > 0) {
+            val fabCenterY = fab.y + fab.height / 2f
+            val parentCenterY = parent.height / 2f
+            return (fabCenterY - parentCenterY).toInt()
+        }
+        val prefs = context.getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE)
+        return if (prefs.contains("in_app_lists_button_offset_y")) {
+            prefs.getInt("in_app_lists_button_offset_y", 0)
+        } else {
+            null
+        }
+    }
+
+    private tailrec fun findActivity(context: Context): Activity? = when (context) {
+        is Activity -> context
+        is ContextWrapper -> findActivity(context.baseContext)
+        else -> null
     }
 }

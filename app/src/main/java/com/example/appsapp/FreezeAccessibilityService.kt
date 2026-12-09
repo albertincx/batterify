@@ -192,9 +192,34 @@ class FreezeAccessibilityService : AccessibilityService() {
         }, 600, "retry_all")
     }
 
+    private fun getLocalizedOkTexts(): List<String> {
+        val result = mutableListOf("OK")
+        try {
+            val systemOk = getString(android.R.string.ok)
+            if (systemOk.isNotBlank()) result.add(systemOk)
+        } catch (_: Exception) {
+        }
+        return result.distinct()
+    }
+
+    private fun getLocalizedForceStopTexts(): List<String> {
+        val result = mutableListOf("Force stop")
+        try {
+            val settingsRes = packageManager.getResourcesForApplication("com.android.settings")
+            val resId = settingsRes.getIdentifier("force_stop", "string", "com.android.settings")
+            if (resId != 0) {
+                val systemForceStop = settingsRes.getString(resId)
+                if (systemForceStop.isNotBlank()) result.add(systemForceStop)
+            }
+        } catch (_: Exception) {
+        }
+        return result.distinct()
+    }
+
     private fun handleDialog(root: AccessibilityNodeInfo): Boolean {
         // Pixel 6a specific: button is likely "OK" or "Force stop" (NO question mark)
-        val dialogTexts = listOf("OK", "ОК", "Force stop", "Остановить")
+        val okTexts = getLocalizedOkTexts()
+        val dialogTexts = (okTexts + getLocalizedForceStopTexts()).distinct()
 
         // 2. Search for clickable nodes matching text
         val clickableNode = recursiveSearchClickable(root, dialogTexts)
@@ -209,8 +234,9 @@ class FreezeAccessibilityService : AccessibilityService() {
                 currentPackage?.let { FreezeStatusObserver.notifyPackageFrozen(it) }
                 isWaitingForNext = true
 
-                Log.d(TAG, "Found clickable dialog button via is: ${nodeText == "OK"}")
-                if (nodeText == "OK") {
+                val isOkButton = okTexts.any { it.equals(nodeText, ignoreCase = true) }
+                Log.d(TAG, "Found clickable dialog button via is: $isOkButton")
+                if (isOkButton) {
                     // close current intent
                     goBackAndContinue()
                 }
@@ -242,7 +268,7 @@ class FreezeAccessibilityService : AccessibilityService() {
             "com.android.settings:id/right_button",
             "com.android.settings:id/action_button"
         )
-        val texts = listOf("Force stop", "Остановить")
+        val texts = getLocalizedForceStopTexts()
 
         for (id in ids) {
             val nodes = root.findAccessibilityNodeInfosByViewId(id)

@@ -1,4 +1,5 @@
 # BATTERIFY: ONE-BUTTON APP KILLER
+![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/albertincx/batterify/total)
 
 # ⚡ THIS APPLICATION IS DESIGNED TO KILL BACKGROUND APPLICATIONS WITH A SINGLE BUTTON CLICK TO SAVE BATTERY POWER! ⚡
 

@@ -31,6 +31,7 @@ class RunningPackagesAdapter(
     private var currentMode: Int = 0 // 0: All, 1: Hidden, 2: Installed
     private var filterPattern: Regex? = null
     private var hideGoogle: Boolean = false
+    private var nonPlayStoreOnly: Boolean = false
     private var showClosedAndHidden: Boolean = false
 
     init {
@@ -44,8 +45,13 @@ class RunningPackagesAdapter(
         }
     }
 
-    fun setFilter(regex: String, hideGoogle: Boolean = this.hideGoogle) {
+    fun setFilter(
+        regex: String,
+        hideGoogle: Boolean = this.hideGoogle,
+        nonPlayStoreOnly: Boolean = this.nonPlayStoreOnly
+    ) {
         this.hideGoogle = hideGoogle
+        this.nonPlayStoreOnly = nonPlayStoreOnly
         filterPattern = try {
             if (regex.isNotEmpty()) Regex(regex, RegexOption.IGNORE_CASE) else null
         } catch (e: Exception) {
@@ -56,6 +62,11 @@ class RunningPackagesAdapter(
 
     fun setHideGoogle(hideGoogle: Boolean) {
         this.hideGoogle = hideGoogle
+        updateFilter(currentMode)
+    }
+
+    fun setNonPlayStoreOnly(nonPlayStoreOnly: Boolean) {
+        this.nonPlayStoreOnly = nonPlayStoreOnly
         updateFilter(currentMode)
     }
 
@@ -139,7 +150,8 @@ class RunningPackagesAdapter(
                     pattern.containsMatchIn(item.packageName) || pattern.containsMatchIn(item.appName)
                 } ?: false
                 val excludedByGoogle = hideGoogle && item.packageName.contains("com.google", ignoreCase = true)
-                !excludedByRegex && !excludedByGoogle
+                val excludedByPlayStore = nonPlayStoreOnly && item.isFromPlayStore
+                !excludedByRegex && !excludedByGoogle && !excludedByPlayStore
             }
         } else {
             baseList

@@ -122,13 +122,29 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/hideGoogleCheckBox"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="Hide google"
-            android:textSize="12sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/hideGoogleCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="0dp"
+                android:text="Hide google"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/nonPlayStoreCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:minHeight="0dp"
+                android:text="Non-Play Store only"
+                android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView

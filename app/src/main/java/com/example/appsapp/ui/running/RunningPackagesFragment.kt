@@ -41,6 +41,7 @@ class RunningPackagesFragment : Fragment() {
     private lateinit var filterEditText: EditText
     private lateinit var filterButton: Button
     private lateinit var hideGoogleCheckBox: CheckBox
+    private lateinit var nonPlayStoreCheckBox: CheckBox
     private lateinit var adapter: RunningPackagesAdapter
     private var isInitialLoad = true
     private var isUpdatingFilterUi = false
@@ -65,6 +66,7 @@ class RunningPackagesFragment : Fragment() {
         filterEditText = root.findViewById(R.id.filterEditText)
         filterButton = root.findViewById(R.id.filter_button)
         hideGoogleCheckBox = root.findViewById(R.id.hideGoogleCheckBox)
+        nonPlayStoreCheckBox = root.findViewById(R.id.nonPlayStoreCheckBox)
 
         listsButton.setOnClickListener {
             com.example.appsapp.AppListDialogHelper.showAppListsManagerDialog(requireContext())
@@ -94,6 +96,14 @@ class RunningPackagesFragment : Fragment() {
                 val currentTab = tabLayout.selectedTabPosition
                 saveHideGoogleForTab(currentTab, isChecked)
                 adapter.setHideGoogle(isChecked)
+            }
+        }
+
+        nonPlayStoreCheckBox.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingFilterUi && ::adapter.isInitialized) {
+                val currentTab = tabLayout.selectedTabPosition
+                saveNonPlayStoreForTab(currentTab, isChecked)
+                adapter.setNonPlayStoreOnly(isChecked)
             }
         }
 
@@ -127,14 +137,16 @@ class RunningPackagesFragment : Fragment() {
                     if (position == 2) {
                         val savedFilter = getSavedFilterForTab(position)
                         val savedHideGoogle = getSavedHideGoogleForTab(position)
+                        val savedNonPlayStore = getSavedNonPlayStoreForTab(position)
                         filterEditText.setText(savedFilter)
                         isUpdatingFilterUi = true
                         hideGoogleCheckBox.isChecked = savedHideGoogle
+                        nonPlayStoreCheckBox.isChecked = savedNonPlayStore
                         isUpdatingFilterUi = false
-                        adapter.setFilter(savedFilter, savedHideGoogle)
+                        adapter.setFilter(savedFilter, savedHideGoogle, savedNonPlayStore)
                         filterLayout.visibility = View.VISIBLE
                     } else {
-                        adapter.setFilter("", false)
+                        adapter.setFilter("", false, false)
                         filterLayout.visibility = View.GONE
                     }
 
@@ -162,10 +174,12 @@ class RunningPackagesFragment : Fragment() {
         if (::adapter.isInitialized) {
             val filter = filterEditText.text.toString()
             val hideGoogle = hideGoogleCheckBox.isChecked
+            val nonPlayStoreOnly = nonPlayStoreCheckBox.isChecked
             val currentTab = tabLayout.selectedTabPosition
             saveFilterForTab(currentTab, filter)
             saveHideGoogleForTab(currentTab, hideGoogle)
-            adapter.setFilter(filter, hideGoogle)
+            saveNonPlayStoreForTab(currentTab, nonPlayStoreOnly)
+            adapter.setFilter(filter, hideGoogle, nonPlayStoreOnly)
         }
     }
 
@@ -187,6 +201,16 @@ class RunningPackagesFragment : Fragment() {
     private fun getSavedHideGoogleForTab(tabIndex: Int): Boolean {
         val prefs = requireContext().getSharedPreferences("tab_filters", Context.MODE_PRIVATE)
         return prefs.getBoolean("hide_google_tab_$tabIndex", false)
+    }
+
+    private fun saveNonPlayStoreForTab(tabIndex: Int, nonPlayStoreOnly: Boolean) {
+        val prefs = requireContext().getSharedPreferences("tab_filters", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("non_play_store_tab_$tabIndex", nonPlayStoreOnly).apply()
+    }
+
+    private fun getSavedNonPlayStoreForTab(tabIndex: Int): Boolean {
+        val prefs = requireContext().getSharedPreferences("tab_filters", Context.MODE_PRIVATE)
+        return prefs.getBoolean("non_play_store_tab_$tabIndex", false)
     }
 
     private fun observeFreezeStatus() {
@@ -262,13 +286,15 @@ class RunningPackagesFragment : Fragment() {
         if (currentTab == 2) {
             val savedFilter = getSavedFilterForTab(currentTab)
             val savedHideGoogle = getSavedHideGoogleForTab(currentTab)
+            val savedNonPlayStore = getSavedNonPlayStoreForTab(currentTab)
             filterEditText.setText(savedFilter)
             isUpdatingFilterUi = true
             hideGoogleCheckBox.isChecked = savedHideGoogle
+            nonPlayStoreCheckBox.isChecked = savedNonPlayStore
             isUpdatingFilterUi = false
-            adapter.setFilter(savedFilter, savedHideGoogle)
+            adapter.setFilter(savedFilter, savedHideGoogle, savedNonPlayStore)
         } else {
-            adapter.setFilter("", false)
+            adapter.setFilter("", false, false)
         }
         updateFreezeButtonVisibility()
         

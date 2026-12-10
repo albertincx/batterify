@@ -15,7 +15,8 @@ data class RunningPackage(
     var isFrozen: Boolean = false,
     var frozenTimestamp: Long = 0L,
     var isHidden: Boolean = false,
-    var lastTimeUsed: Long = 0L
+    var lastTimeUsed: Long = 0L,
+    val isFromPlayStore: Boolean = false
 )
 
 class RunningPackageHelper {
@@ -23,6 +24,24 @@ class RunningPackageHelper {
         private const val PREFS_NAME = "batterify_prefs"
         private const val HIDDEN_PACKAGES_KEY = "hidden_packages"
         private const val HIDDEN_MARKED_PACKAGES_KEY = "hidden_marked_packages"
+        private const val PLAY_STORE_PACKAGE = "com.android.vending"
+
+        fun isInstalledFromPlayStore(
+            packageManager: android.content.pm.PackageManager,
+            packageName: String
+        ): Boolean {
+            return try {
+                val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    packageManager.getInstallSourceInfo(packageName).installingPackageName
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getInstallerPackageName(packageName)
+                }
+                installer == PLAY_STORE_PACKAGE
+            } catch (e: Exception) {
+                false
+            }
+        }
 
         fun getRunningPackages(context: Context): List<RunningPackage> {
             val hiddenPackages = getHiddenPackages(context)
@@ -271,6 +290,7 @@ class RunningPackageHelper {
                 if ((!isSystem || isUpdatedSystem) && packageInfo.packageName != context.packageName) {
                     val isFrozen = isPackageStopped(context, packageInfo.packageName)
                     val isHidden = hiddenPackages.contains(packageInfo.packageName)
+                    val isFromPlayStore = isInstalledFromPlayStore(packageManager, packageInfo.packageName)
                     userPackages.add(
                         RunningPackage(
                             packageName = packageInfo.packageName,
@@ -281,7 +301,8 @@ class RunningPackageHelper {
                             isSelected = !isFrozen && isHidden && hiddenMarkedPackages.contains(packageInfo.packageName),
                             isFrozen = isFrozen,
                             frozenTimestamp = if (isFrozen) 1L else 0L,
-                            isHidden = isHidden
+                            isHidden = isHidden,
+                            isFromPlayStore = isFromPlayStore
                         )
                     )
                 }

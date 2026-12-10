@@ -71,6 +71,8 @@ class MainActivity : AppCompatActivity() {
 
         if (isFirstLaunch()) {
             showFirstLaunchDialog()
+        } else {
+            showWhatsNewIfNeeded()
         }
 
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -88,7 +90,25 @@ class MainActivity : AppCompatActivity() {
         )
         setupActionBarWithNavController(navController, appBarConfiguration)
         setupFloatingListsButton()
+        ShortcutHelper.refreshDynamicShortcuts(this)
+        KillAppsWidgetProvider.updateAllWidgets(this)
         UpdateChecker.checkForUpdatesIfNeeded(this)
+
+        if (intent?.getBooleanExtra(ShortcutHelper.EXTRA_OPEN_HISTORY, false) == true) {
+            intent.removeExtra(ShortcutHelper.EXTRA_OPEN_HISTORY)
+            HistoryDialogHelper.show(this)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(ShortcutHelper.EXTRA_OPEN_HISTORY, false)) {
+            intent.removeExtra(ShortcutHelper.EXTRA_OPEN_HISTORY)
+            if (mainContentInitialized) {
+                HistoryDialogHelper.show(this)
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -183,6 +203,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("I Accept") { dialog, _ ->
                 setFirstLaunchDone()
                 dialog.dismiss()
+                showWhatsNewIfNeeded()
             }
             .setNeutralButton("Privacy Policy") { _, _ ->
                 showPrivacyPolicyDialog {
@@ -191,6 +212,33 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel") { _, _ ->
                 finish()
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun shouldShowWhatsNew(): Boolean {
+        val sharedPref = getPreferences(MODE_PRIVATE)
+        val lastSeenVersion = sharedPref.getString("last_seen_changelog_version", null)
+        return lastSeenVersion != BuildConfig.VERSION_NAME
+    }
+
+    private fun markWhatsNewSeen() {
+        val sharedPref = getPreferences(MODE_PRIVATE)
+        sharedPref.edit()
+            .putString("last_seen_changelog_version", BuildConfig.VERSION_NAME)
+            .apply()
+    }
+
+    private fun showWhatsNewIfNeeded() {
+        if (!shouldShowWhatsNew()) return
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.whats_new_title, BuildConfig.VERSION_NAME))
+            .setMessage(getString(R.string.whats_new_body))
+            .setPositiveButton(R.string.whats_new_ok) { dialog, _ ->
+                markWhatsNewSeen()
+                dialog.dismiss()
             }
             .setCancelable(false)
             .show()

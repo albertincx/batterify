@@ -322,24 +322,19 @@ class RunningPackagesFragment : Fragment() {
     }
 
     private fun freezeSelectedPackages(isMenuFreeze: Boolean = false) {
-        if (!FreezeAccessibilityService.isEnabled(requireContext())) {
-            Toast.makeText(context, "Please enable Accessibility Service first", Toast.LENGTH_LONG).show()
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            startActivity(intent)
-            return
-        }
-
         val selected = adapter.getSelectedPackages()
         if (selected.isEmpty()) {
             Toast.makeText(context, "No apps selected", Toast.LENGTH_SHORT).show()
             return
         }
 
-        // Use the new sequential freezing logic
         val packageNames = selected.map { it.packageName }
-        FreezeAccessibilityService.startFreezing(requireContext(), packageNames, isMenuFreeze)
-        
-        Toast.makeText(context, "Stopping ${selected.size} apps...", Toast.LENGTH_SHORT).show()
+        com.example.appsapp.FreezeManager.startFreezing(
+            context = requireContext(),
+            packageNames = packageNames,
+            isMenuFreeze = isMenuFreeze,
+            startToastMessage = "Stopping ${selected.size} apps..."
+        )
     }
 
     private fun openAppInfo(packageName: String) {

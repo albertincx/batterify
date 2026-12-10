@@ -93,5 +93,36 @@
     <string name="history_action_remove">Remove</string>
     <string name="history_copied">Copied: %1$s</string>
     <string name="history_open_app_info_error">Could not open app info</string>
+    <string name="history_top_section">Most Frequently Stopped</string>
+    <string name="history_stop_count">%1$d×</string>
     <string name="cancel">Cancel</string>
+
+    <string name="settings_shizuku">Shizuku mode</string>
+    <string name="settings_shizuku_desc_on">Active • Instant background force-stop without screen flicker</string>
+    <string name="settings_shizuku_desc_off">Off • Enable for instant background force-stop via Shizuku</string>
+    <string name="settings_shizuku_desc_permission">Shizuku running • Tap to grant permission</string>
+    <string name="settings_shizuku_desc_unavailable">Shizuku not running • Start Shizuku app to enable</string>
+
+    <string name="tile_kill_active_label">Kill Active</string>
+    <string name="tile_kill_active_count">%1$d active</string>
+    <string name="tile_kill_active_none">All stopped</string>
+
+    <string name="widget_kill_active_label">Batterify Quick Kill</string>
+    <string name="widget_kill_active_title">Kill</string>
+
+    <string name="shortcut_kill_all">Kill Active Apps</string>
+    <string name="shortcut_history">Stop History</string>
+    <string name="shortcut_kill_list">Kill: %1$s</string>
+    <string name="shortcut_pin_success">Shortcut pinned to home screen</string>
+    <string name="shortcut_pin_unsupported">Pinned shortcuts are not supported by your launcher</string>
+
+    <string name="freeze_progress_text">Stopping %1$d/%2$d • %3$s</string>
+    <string name="freeze_progress_cancel">Cancel</string>
+    <string name="freeze_cancelled_toast">Cancelled (stopped %1$d/%2$d)</string>
+    <string name="freeze_summary_toast">Stopped %1$d apps</string>
+    <string name="freeze_summary_skipped_toast">Stopped %1$d apps, skipped %2$d</string>
+
+    <string name="whats_new_title">What\'s New in v%1$s</string>
+    <string name="whats_new_body">• Optional Shizuku mode (Settings) for instant background force-stop\n• Quick Settings tile (Kill Active), 1×1 Home widget, App Shortcuts &amp; pinned list shortcuts\n• Live stopping progress overlay with Cancel button &amp; auto-skip timeout\n• Rename App Lists &amp; multi-select apps when creating or editing lists\n• Most Frequently Stopped apps &amp; stop counters in History\n• Fixed Hidden tab visibility; Settings export now includes hidden apps and excludes history\n• Removed unused permissions for better privacy</string>
+    <string name="whats_new_ok">Got it</string>
 </resources>

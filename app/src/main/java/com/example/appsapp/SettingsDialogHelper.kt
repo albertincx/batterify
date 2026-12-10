@@ -2,13 +2,17 @@ package com.example.appsapp
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import com.example.appsapp.databinding.DialogSettingsBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import rikka.shizuku.Shizuku
 
 object SettingsDialogHelper {
 
@@ -60,12 +64,17 @@ object SettingsDialogHelper {
             }
         }
 
-        // 2. Lock screen after stopping
-        binding.switchTurnOffScreen.isChecked = settingsPrefs.getBoolean("turn_off_screen", false)
-        binding.rowTurnOffScreen.setOnClickListener {
-            val newValue = !binding.switchTurnOffScreen.isChecked
-            binding.switchTurnOffScreen.isChecked = newValue
-            settingsPrefs.edit().putBoolean("turn_off_screen", newValue).apply()
+        // 2. Lock screen after stopping (Android 9+ / API 28+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            binding.rowTurnOffScreen.visibility = View.VISIBLE
+            binding.switchTurnOffScreen.isChecked = settingsPrefs.getBoolean("turn_off_screen", false)
+            binding.rowTurnOffScreen.setOnClickListener {
+                val newValue = !binding.switchTurnOffScreen.isChecked
+                binding.switchTurnOffScreen.isChecked = newValue
+                settingsPrefs.edit().putBoolean("turn_off_screen", newValue).apply()
+            }
+        } else {
+            binding.rowTurnOffScreen.visibility = View.GONE
         }
 
         // 3. Show closed & hidden apps
@@ -75,6 +84,58 @@ object SettingsDialogHelper {
             binding.switchShowClosedHidden.isChecked = newValue
             batterifyPrefs.edit().putBoolean("show_closed_hidden", newValue).apply()
             showClosedHiddenChanged = (newValue != initialShowClosedHidden)
+        }
+
+        // 3b. Shizuku mode (Android 7.0+ / API 24+)
+        var shizukuPermissionListener: Shizuku.OnRequestPermissionResultListener? = null
+        if (ShizukuHelper.isSupported()) {
+            binding.rowShizuku.visibility = View.VISIBLE
+            fun refreshShizukuRow() {
+                val running = ShizukuHelper.isShizukuRunning()
+                val granted = ShizukuHelper.hasPermission()
+                val enabled = ShizukuHelper.isEnabledByUser(activity)
+                binding.switchShizuku.isChecked = enabled && granted
+                binding.textShizukuDesc.setText(
+                    when {
+                        !running -> R.string.settings_shizuku_desc_unavailable
+                        !granted -> R.string.settings_shizuku_desc_permission
+                        enabled -> R.string.settings_shizuku_desc_on
+                        else -> R.string.settings_shizuku_desc_off
+                    }
+                )
+            }
+            val listener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+                if (requestCode == ShizukuHelper.REQUEST_CODE_SHIZUKU) {
+                    if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                        ShizukuHelper.setEnabledByUser(activity, true)
+                        Toast.makeText(activity, "Shizuku mode enabled", Toast.LENGTH_SHORT).show()
+                    } else {
+                        ShizukuHelper.setEnabledByUser(activity, false)
+                        Toast.makeText(activity, "Shizuku permission denied", Toast.LENGTH_SHORT).show()
+                    }
+                    activity.runOnUiThread { refreshShizukuRow() }
+                }
+            }
+            shizukuPermissionListener = listener
+            try {
+                Shizuku.addRequestPermissionResultListener(listener)
+            } catch (_: Throwable) {
+            }
+            refreshShizukuRow()
+            binding.rowShizuku.setOnClickListener {
+                if (!ShizukuHelper.isShizukuRunning()) {
+                    Toast.makeText(activity, "Start Shizuku app first", Toast.LENGTH_LONG).show()
+                    refreshShizukuRow()
+                } else if (!ShizukuHelper.hasPermission()) {
+                    ShizukuHelper.requestPermission()
+                } else {
+                    val newValue = !ShizukuHelper.isEnabledByUser(activity)
+                    ShizukuHelper.setEnabledByUser(activity, newValue)
+                    refreshShizukuRow()
+                }
+            }
+        } else {
+            binding.rowShizuku.visibility = View.GONE
         }
 
         // 4. Overlay floating button
@@ -223,6 +284,12 @@ object SettingsDialogHelper {
         }
 
         dialog.setOnDismissListener {
+            shizukuPermissionListener?.let { listener ->
+                try {
+                    Shizuku.removeRequestPermissionResultListener(listener)
+                } catch (_: Throwable) {
+                }
+            }
             if (showClosedHiddenChanged) {
                 activity.recreate()
             }

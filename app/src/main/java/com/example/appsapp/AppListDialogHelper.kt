@@ -93,33 +93,132 @@ object AppListDialogHelper {
     }
 
     fun showListActionsDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
-        val activePackages = AppListHelper.getActivePackagesInList(context, appList.id)
-        val options = arrayOf(
-            "View / Manage Apps (${appList.packages.size})",
-            "Force Stop Active (${activePackages.size})",
-            "Delete List"
+        val currentList = AppListHelper.getAppLists(context).find { it.id == appList.id } ?: appList
+        val activePackages = AppListHelper.getActivePackagesInList(context, currentList.id)
+        val actions = mutableListOf<Pair<String, () -> Unit>>(
+            "View Apps (${currentList.packages.size})" to {
+                showViewListDialog(context, currentList, onUpdated)
+            },
+            "Edit Apps (Multi-Select)" to {
+                showEditListAppsDialog(context, currentList, onUpdated)
+            },
+            "Force Stop Active (${activePackages.size})" to {
+                val currentActive = AppListHelper.getActivePackagesInList(context, currentList.id)
+                startFreezingActiveList(context, currentList, currentActive)
+            },
+            "Rename List" to {
+                showRenameListDialog(context, currentList, onUpdated)
+            }
         )
+        if (ShortcutHelper.isPinShortcutSupported(context)) {
+            actions.add("Pin Shortcut to Home" to {
+                ShortcutHelper.pinAppListShortcut(context, currentList)
+            })
+        }
+        actions.add("Delete List" to {
+            AppListHelper.deleteAppList(context, currentList.id)
+            Toast.makeText(context, "Deleted list '${currentList.name}'", Toast.LENGTH_SHORT).show()
+            onUpdated?.invoke()
+        })
+
+        val options = actions.map { it.first }.toTypedArray()
 
         val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle(appList.name)
+            .setTitle(currentList.name)
             .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        showViewListDialog(context, appList, onUpdated)
-                    }
-                    1 -> {
-                        val currentActive = AppListHelper.getActivePackagesInList(context, appList.id)
-                        startFreezingActiveList(context, appList, currentActive)
-                    }
-                    2 -> {
-                        AppListHelper.deleteAppList(context, appList.id)
-                        Toast.makeText(context, "Deleted list '${appList.name}'", Toast.LENGTH_SHORT).show()
-                        onUpdated?.invoke()
-                    }
-                }
+                actions[which].second.invoke()
             }
             .setNegativeButton("Back") { _, _ ->
                 showAppListsManagerDialog(context, onUpdated)
+            }
+            .create()
+        showWithFabVerticalSync(context, dialog)
+    }
+
+    fun showRenameListDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
+        val editText = EditText(context).apply {
+            setText(appList.name)
+            setSelection(appList.name.length)
+            hint = "List name"
+            setSingleLine()
+        }
+        val container = FrameLayout(context).apply {
+            val padding = (16 * context.resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+            addView(editText)
+        }
+
+        val dialog = MaterialAlertDialogBuilder(context)
+            .setTitle("Rename List")
+            .setView(container)
+            .setPositiveButton("Save") { _, _ ->
+                val newName = editText.text.toString().trim()
+                if (newName.isNotEmpty() && newName != appList.name) {
+                    AppListHelper.renameAppList(context, appList.id, newName)
+                    Toast.makeText(context, "Renamed list to '$newName'", Toast.LENGTH_SHORT).show()
+                    onUpdated?.invoke()
+                }
+                showAppListsManagerDialog(context, onUpdated)
+            }
+            .setNegativeButton("Cancel") { _, _ ->
+                showListActionsDialog(context, appList, onUpdated)
+            }
+            .create()
+        showWithFabVerticalSync(context, dialog)
+    }
+
+    fun showEditListAppsDialog(context: Context, appList: AppList, onUpdated: (() -> Unit)? = null) {
+        val currentList = AppListHelper.getAppLists(context).find { it.id == appList.id } ?: appList
+        val selectedPackages = currentList.packages.toMutableSet()
+
+        val installedApps = RunningPackageHelper.getAllUserPackages(context)
+            .map { it.packageName to it.appName }
+            .toMutableList()
+        val installedSet = installedApps.map { it.first }.toSet()
+        // Include any packages already in the list that weren't in user packages
+        selectedPackages.forEach { pkg ->
+            if (pkg !in installedSet) {
+                installedApps.add(pkg to RunningPackageHelper.getApplicationLabel(context, pkg))
+            }
+        }
+
+        val sortedApps = installedApps.sortedWith(
+            compareByDescending<Pair<String, String>> { it.first in selectedPackages }
+                .thenBy { it.second.lowercase() }
+        )
+
+        if (sortedApps.isEmpty()) {
+            Toast.makeText(context, "No apps available", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val labels = sortedApps.map { (pkg, name) -> "$name\n$pkg" }.toTypedArray()
+        val checkedItems = BooleanArray(sortedApps.size) { index ->
+            sortedApps[index].first in selectedPackages
+        }
+
+        val dialog = MaterialAlertDialogBuilder(context)
+            .setTitle("Edit '${currentList.name}'")
+            .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
+                val pkg = sortedApps[which].first
+                if (isChecked) {
+                    selectedPackages.add(pkg)
+                } else {
+                    selectedPackages.remove(pkg)
+                }
+            }
+            .setPositiveButton("Save") { _, _ ->
+                AppListHelper.setPackagesInList(context, currentList.id, selectedPackages)
+                Toast.makeText(
+                    context,
+                    "Saved ${selectedPackages.size} apps in '${currentList.name}'",
+                    Toast.LENGTH_SHORT
+                ).show()
+                onUpdated?.invoke()
+                showViewListDialog(context, currentList.copy(packages = selectedPackages), onUpdated)
+            }
+            .setNegativeButton("Cancel") { _, _ ->
+                showViewListDialog(context, currentList, onUpdated)
             }
             .create()
         showWithFabVerticalSync(context, dialog)
@@ -187,6 +286,9 @@ object AppListDialogHelper {
                 val currentActive = AppListHelper.getActivePackagesInList(context, currentList.id)
                 startFreezingActiveList(context, currentList, currentActive)
             }
+            .setNeutralButton("Edit Apps") { _, _ ->
+                showEditListAppsDialog(context, currentList, onUpdated)
+            }
             .setNegativeButton("Back") { _, _ ->
                 showAppListsManagerDialog(context, onUpdated)
             }
@@ -199,15 +301,11 @@ object AppListDialogHelper {
             Toast.makeText(context, "No active apps in '${appList.name}'", Toast.LENGTH_SHORT).show()
             return false
         }
-        if (!FreezeAccessibilityService.isEnabled(context)) {
-            Toast.makeText(context, "Please enable Accessibility Service first", Toast.LENGTH_LONG).show()
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            context.startActivity(intent)
-            return false
-        }
-        Toast.makeText(context, "Stopping ${activePackages.size} apps in '${appList.name}'...", Toast.LENGTH_SHORT).show()
-        FreezeAccessibilityService.startFreezing(context, activePackages)
-        return true
+        return FreezeManager.startFreezing(
+            context = context,
+            packageNames = activePackages,
+            startToastMessage = "Stopping ${activePackages.size} apps in '${appList.name}'..."
+        )
     }
 
     fun showCreateListDialog(context: Context, onCreated: ((AppList) -> Unit)? = null) {
@@ -224,7 +322,17 @@ object AppListDialogHelper {
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle("Create App List")
             .setView(container)
-            .setPositiveButton("Create") { _, _ ->
+            .setPositiveButton("Create & Pick Apps") { _, _ ->
+                val name = editText.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    val newList = AppListHelper.createAppList(context, name)
+                    Toast.makeText(context, "Created list '${newList.name}'", Toast.LENGTH_SHORT).show()
+                    showEditListAppsDialog(context, newList) {
+                        onCreated?.invoke(newList)
+                    }
+                }
+            }
+            .setNeutralButton("Create Empty") { _, _ ->
                 val name = editText.text.toString().trim()
                 if (name.isNotEmpty()) {
                     val newList = AppListHelper.createAppList(context, name)

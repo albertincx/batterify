@@ -58,6 +58,15 @@ object AppListHelper {
         prefs.edit().putString(KEY_APP_LISTS, jsonStr).apply()
         BackupHelper.saveAppListsToJsonFile(context, jsonStr)
         BackupHelper.autoSaveBackup(context)
+        ShortcutHelper.refreshDynamicShortcuts(context)
+    }
+
+    fun setPackagesInList(context: Context, listId: String, packages: Set<String>) {
+        val lists = getAppLists(context)
+        val target = lists.find { it.id == listId } ?: return
+        target.packages.clear()
+        target.packages.addAll(packages)
+        saveAppLists(context, lists)
     }
 
     fun createAppList(context: Context, name: String): AppList {

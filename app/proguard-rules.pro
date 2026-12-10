@@ -10,6 +10,12 @@
     public static final int *;
 }
 
+# Shizuku & HiddenApiBypass reflection safety
+-keep class rikka.shizuku.** { *; }
+-keep class org.lsposed.hiddenapibypass.** { *; }
+-dontwarn rikka.shizuku.**
+-dontwarn org.lsposed.hiddenapibypass.**
+
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:

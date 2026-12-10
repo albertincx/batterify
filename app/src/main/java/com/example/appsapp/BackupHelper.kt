@@ -33,6 +33,7 @@ object BackupHelper {
         val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val settingsObj = JSONObject().apply {
             put("turn_off_screen", settingsPrefs.getBoolean("turn_off_screen", false))
+            put("use_shizuku", settingsPrefs.getBoolean("use_shizuku", false))
             put("theme_mode", settingsPrefs.getInt("theme_mode", -1))
             put("last_action_time", settingsPrefs.getInt("last_action_time", 500))
             put("return_time", settingsPrefs.getInt("return_time", 300))
@@ -99,6 +100,7 @@ object BackupHelper {
                 val settingsObj = root.getJSONObject("settings")
                 val settingsEditor = context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
                 if (settingsObj.has("turn_off_screen")) settingsEditor.putBoolean("turn_off_screen", settingsObj.getBoolean("turn_off_screen"))
+                if (settingsObj.has("use_shizuku")) settingsEditor.putBoolean("use_shizuku", settingsObj.getBoolean("use_shizuku"))
                 if (settingsObj.has("theme_mode")) settingsEditor.putInt("theme_mode", settingsObj.getInt("theme_mode"))
                 if (settingsObj.has("last_action_time")) settingsEditor.putInt("last_action_time", settingsObj.getInt("last_action_time"))
                 if (settingsObj.has("return_time")) settingsEditor.putInt("return_time", settingsObj.getInt("return_time"))

@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 object FreezeStatusObserver {
-    private val _frozenPackages = MutableSharedFlow<String>(extraBufferCapacity = 10)
+    private val _frozenPackages = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val frozenPackages = _frozenPackages.asSharedFlow()
 
     fun notifyPackageFrozen(packageName: String) {

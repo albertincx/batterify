@@ -98,6 +98,15 @@ object HistoryDialogHelper {
 
     private fun buildGroupedRows(context: Context, items: List<HistoryItem>): List<HistoryListRow> {
         val rows = mutableListOf<HistoryListRow>()
+
+        val topApps = HistoryHelper.getTopStoppedApps(context, limit = 5)
+        if (topApps.isNotEmpty()) {
+            rows.add(HistoryListRow.Header(context.getString(R.string.history_top_section)))
+            topApps.forEach { topItem ->
+                rows.add(HistoryListRow.Entry(topItem))
+            }
+        }
+
         val todayCal = Calendar.getInstance()
         val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
         val sameYearFormat = SimpleDateFormat("MMM d", Locale.getDefault())

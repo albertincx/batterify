@@ -93,6 +93,7 @@ class HistoryAdapter(
         private val appIconImageView: ImageView = itemView.findViewById(R.id.appIconImageView)
         private val appNameTextView: TextView = itemView.findViewById(R.id.appNameTextView)
         private val packageNameTextView: TextView = itemView.findViewById(R.id.packageNameTextView)
+        private val countBadgeTextView: TextView = itemView.findViewById(R.id.countBadgeTextView)
         private val timeBadgeTextView: TextView = itemView.findViewById(R.id.timeBadgeTextView)
         private val menuButton: ImageButton = itemView.findViewById(R.id.menuButton)
 
@@ -100,6 +101,12 @@ class HistoryAdapter(
             appNameTextView.text = item.appName
             packageNameTextView.text = item.packageName
             timeBadgeTextView.text = timeFormat.format(Date(item.timestamp))
+            if (item.stopCount > 1) {
+                countBadgeTextView.visibility = View.VISIBLE
+                countBadgeTextView.text = context.getString(R.string.history_stop_count, item.stopCount)
+            } else {
+                countBadgeTextView.visibility = View.GONE
+            }
 
             val icon = loadAppIcon(item.packageName)
             if (icon != null) {

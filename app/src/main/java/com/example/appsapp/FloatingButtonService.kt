@@ -227,12 +227,6 @@ class FloatingButtonService : Service(), AccessibilityManager.AccessibilityState
     }
 
     private fun freezeHiddenMarkedPackages() {
-        if (!FreezeAccessibilityService.isEnabled(this)) {
-            Toast.makeText(this, "Please enable Accessibility Service first", Toast.LENGTH_LONG).show()
-            openAccessibilitySettings()
-            return
-        }
-
         val markedPackages = RunningPackageHelper.getHiddenMarkedPackages(this)
         val activeMarked = markedPackages.filter { !RunningPackageHelper.isPackageStopped(this, it) }
         if (activeMarked.isEmpty()) {
@@ -240,8 +234,11 @@ class FloatingButtonService : Service(), AccessibilityManager.AccessibilityState
             return
         }
 
-        Toast.makeText(this, "Stopping ${activeMarked.size} hidden apps...", Toast.LENGTH_SHORT).show()
-        FreezeAccessibilityService.startFreezing(this, activeMarked)
+        FreezeManager.startFreezing(
+            context = this,
+            packageNames = activeMarked,
+            startToastMessage = "Stopping ${activeMarked.size} hidden apps..."
+        )
     }
 
     private fun openAccessibilitySettings() {

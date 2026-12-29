@@ -27,15 +27,23 @@ object AppListHelper {
         try {
             val jsonArray = JSONArray(jsonStr)
             for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                val id = obj.getString("id")
-                val name = obj.getString("name")
-                val pkgArray = obj.getJSONArray("packages")
-                val pkgSet = mutableSetOf<String>()
-                for (j in 0 until pkgArray.length()) {
-                    pkgSet.add(pkgArray.getString(j))
+                try {
+                    val obj = jsonArray.getJSONObject(i)
+                    val id = obj.getString("id").trim()
+                    val name = obj.getString("name").trim()
+                    if (id.isEmpty() || name.isEmpty()) continue
+                    val pkgArray = obj.getJSONArray("packages")
+                    val pkgSet = mutableSetOf<String>()
+                    for (j in 0 until pkgArray.length()) {
+                        val pkg = pkgArray.getString(j)
+                        if (BackupHelper.isValidPackageName(pkg)) {
+                            pkgSet.add(pkg)
+                        }
+                    }
+                    result.add(AppList(id, name, pkgSet))
+                } catch (entryError: Exception) {
+                    entryError.printStackTrace()
                 }
-                result.add(AppList(id, name, pkgSet))
             }
         } catch (e: Exception) {
             e.printStackTrace()

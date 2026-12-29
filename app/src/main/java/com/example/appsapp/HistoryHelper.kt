@@ -17,34 +17,43 @@ object HistoryHelper {
     private const val KEY_STOP_COUNTS = "stop_counts"
     private const val MAX_HISTORY = 50
     private const val DEDUPE_WINDOW_MS = 2000L
+    private val lock = Any()
 
     fun addHistory(context: Context, appName: String, packageName: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val history = getHistory(context).toMutableList()
-        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val history = getHistoryUnlocked(context).toMutableList()
+            val now = System.currentTimeMillis()
 
-        // Deduplicate rapid duplicate notifications for the same package
-        val existing = history.find { it.packageName == packageName }
-        if (existing != null && (now - existing.timestamp) < DEDUPE_WINDOW_MS) {
-            return
+            // Deduplicate rapid duplicate notifications for the same package
+            val existing = history.find { it.packageName == packageName }
+            if (existing != null && (now - existing.timestamp) < DEDUPE_WINDOW_MS) {
+                return
+            }
+
+            val counts = getStopCountsMap(context).toMutableMap()
+            val newCount = (counts[packageName] ?: existing?.stopCount ?: 0) + 1
+            counts[packageName] = newCount
+
+            // Remove existing if same package
+            history.removeAll { it.packageName == packageName }
+            history.add(0, HistoryItem(appName, packageName, now, newCount))
+
+            if (history.size > MAX_HISTORY) {
+                history.removeAt(history.size - 1)
+            }
+
+            saveHistoryAndCounts(prefs, history, counts)
         }
-
-        val counts = getStopCountsMap(context).toMutableMap()
-        val newCount = (counts[packageName] ?: existing?.stopCount ?: 0) + 1
-        counts[packageName] = newCount
-
-        // Remove existing if same package
-        history.removeAll { it.packageName == packageName }
-        history.add(0, HistoryItem(appName, packageName, now, newCount))
-
-        if (history.size > MAX_HISTORY) {
-            history.removeAt(history.size - 1)
-        }
-
-        saveHistoryAndCounts(prefs, history, counts)
     }
 
     fun getHistory(context: Context): List<HistoryItem> {
+        return synchronized(lock) {
+            getHistoryUnlocked(context)
+        }
+    }
+
+    private fun getHistoryUnlocked(context: Context): List<HistoryItem> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jsonString = prefs.getString(KEY_HISTORY, "[]") ?: "[]"
         val counts = getStopCountsMap(context)
@@ -81,20 +90,24 @@ object HistoryHelper {
     }
 
     fun removeHistoryItem(context: Context, packageName: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val history = getHistory(context).toMutableList()
-        history.removeAll { it.packageName == packageName }
-        val counts = getStopCountsMap(context).toMutableMap()
-        counts.remove(packageName)
-        saveHistoryAndCounts(prefs, history, counts)
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val history = getHistoryUnlocked(context).toMutableList()
+            history.removeAll { it.packageName == packageName }
+            val counts = getStopCountsMap(context).toMutableMap()
+            counts.remove(packageName)
+            saveHistoryAndCounts(prefs, history, counts)
+        }
     }
 
     fun clearHistory(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .remove(KEY_HISTORY)
-            .remove(KEY_STOP_COUNTS)
-            .apply()
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .remove(KEY_HISTORY)
+                .remove(KEY_STOP_COUNTS)
+                .apply()
+        }
     }
 
     private fun getStopCountsMap(context: Context): Map<String, Int> {

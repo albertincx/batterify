@@ -217,6 +217,26 @@ class FreezeAccessibilityService : AccessibilityService() {
     }
 
     private var progressOverlay: FreezeProgressOverlay? = null
+    private var resolvedSettingsPackage: String? = null
+
+    private fun getSettingsPackageName(): String? {
+        resolvedSettingsPackage?.let { return it }
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:$packageName")
+        }
+        val pkg = packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
+        resolvedSettingsPackage = pkg
+        return pkg
+    }
+
+    private fun isSettingsWindow(root: AccessibilityNodeInfo): Boolean {
+        val rootPkg = root.packageName?.toString() ?: return false
+        if (rootPkg == packageName) return false
+        val settingsPkg = getSettingsPackageName()
+        return rootPkg == settingsPkg ||
+            rootPkg == "com.android.settings" ||
+            rootPkg == "android"
+    }
 
     private fun showProgress(current: Int, total: Int, appName: String) {
         if (progressOverlay == null) {
@@ -239,8 +259,14 @@ class FreezeAccessibilityService : AccessibilityService() {
         FloatingButtonService.updateFloatingButtonState()
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        stopAutomation()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        stopAutomation()
         dismissProgress()
         progressOverlay = null
         instance = null
@@ -253,12 +279,18 @@ class FreezeAccessibilityService : AccessibilityService() {
         if (!isProcessing || isWaitingForNext) return
 
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-            val nodeId = event.source?.viewIdResourceName
+            val source = event.source
+            val nodeId = source?.viewIdResourceName
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                @Suppress("DEPRECATION")
+                source?.recycle()
+            }
             if (nodeId == "android:id/button2") {
                 Log.d(TAG, "User clicked Cancel manually. Stopping queue.")
                 stopAutomation()
                 return
             }
+            return
         }
 
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -269,35 +301,49 @@ class FreezeAccessibilityService : AccessibilityService() {
         val lastActionDelay = sharedPref.getInt("last_action_time", 500).toLong()
 
         val currentTime = System.currentTimeMillis()
-        if (currentTime - lastActionTime < lastActionDelay) return
+        val elapsed = currentTime - lastActionTime
+        if (elapsed < lastActionDelay) {
+            val remainingDelay = lastActionDelay - elapsed
+            mainHandler.removeCallbacksAndMessages(TOKEN_RETRY)
+            mainHandler.postDelayedCompat({
+                if (isProcessing && !isWaitingForNext) {
+                    processActiveWindows()
+                }
+            }, remainingDelay, TOKEN_RETRY)
+            return
+        }
 
-        val allWindows = windows
-        for (window in allWindows) {
-            val root = window.root ?: continue
-
-            if (handleDialog(root)) {
-                lastActionTime = System.currentTimeMillis()
-                return
-            }
-
-            if (handleAppInfo(root)) {
-                lastActionTime = System.currentTimeMillis()
-                return
-            }
+        if (processActiveWindows()) {
+            return
         }
 
         mainHandler.removeCallbacksAndMessages(TOKEN_RETRY)
         mainHandler.postDelayedCompat({
-            if (isProcessing) {
-                for (w in windows) {
-                    val r = w.root ?: continue
-                    if (handleDialog(r) || handleAppInfo(r)) {
-                        lastActionTime = System.currentTimeMillis()
-                        break
-                    }
-                }
+            if (isProcessing && !isWaitingForNext) {
+                processActiveWindows()
             }
         }, 600, TOKEN_RETRY)
+    }
+
+    private fun processActiveWindows(): Boolean {
+        if (!isProcessing || isWaitingForNext) return false
+
+        val allWindows = windows
+        for (window in allWindows) {
+            val root = window.root ?: continue
+            if (!isSettingsWindow(root)) continue
+
+            val handled = if (mainButtonClicked) {
+                handleDialog(root)
+            } else {
+                handleAppInfo(root)
+            }
+            if (handled) {
+                lastActionTime = System.currentTimeMillis()
+                return true
+            }
+        }
+        return false
     }
 
     private fun getLocalizedOkTexts(): List<String> {
@@ -325,35 +371,29 @@ class FreezeAccessibilityService : AccessibilityService() {
     }
 
     private fun handleDialog(root: AccessibilityNodeInfo): Boolean {
-        // Pixel 6a specific: button is likely "OK" or "Force stop" (NO question mark)
+        if (!mainButtonClicked) return false
+
+        // 1. Prefer the standard AlertDialog positive button ID inside the Settings/system dialog
+        val positiveButtons = root.findAccessibilityNodeInfosByViewId("android:id/button1")
+        for (button in positiveButtons) {
+            if (button.isVisibleToUser && button.isEnabled) {
+                if (performAggressiveClick(button)) {
+                    Log.d(TAG, "Confirmed dialog via android:id/button1 for $currentPackage")
+                    onDialogConfirmed()
+                    return true
+                }
+            }
+        }
+
+        // 2. Fallback: search for clickable nodes matching localized "OK" or "Force stop"
         val okTexts = getLocalizedOkTexts()
         val dialogTexts = (okTexts + getLocalizedForceStopTexts()).distinct()
-
-        // 2. Search for clickable nodes matching text
         val clickableNode = recursiveSearchClickable(root, dialogTexts)
         if (clickableNode != null) {
-            Log.d(TAG, "Found clickable dialog button via text: ${clickableNode.windowId}")
             Log.d(TAG, "Found clickable dialog button via text: ${clickableNode.text}")
-            Log.d(TAG, "TRY CLICK")
-            val nodeText = clickableNode.text?.toString()?.uppercase() ?: ""
-
             if (performAggressiveClick(clickableNode)) {
-                val isOkButton = okTexts.any { it.equals(nodeText, ignoreCase = true) }
-                Log.d(TAG, "Found clickable dialog button via is: $isOkButton (mainButtonClicked=$mainButtonClicked)")
-                if (isOkButton || mainButtonClicked) {
-                    Log.d(TAG, "Confirmed dialog via text match for $currentPackage")
-                    mainHandler.removeCallbacksAndMessages(TOKEN_WATCHDOG)
-                    stoppedCount++
-                    currentPackage?.let { pkg ->
-                        val appName = RunningPackageHelper.getApplicationLabel(this, pkg)
-                        HistoryHelper.addHistory(this, appName, pkg)
-                        FreezeStatusObserver.notifyPackageFrozen(pkg)
-                    }
-                    isWaitingForNext = true
-                    goBackAndContinue()
-                } else {
-                    mainButtonClicked = true
-                }
+                Log.d(TAG, "Confirmed dialog via text match for $currentPackage")
+                onDialogConfirmed()
                 return true
             } else {
                 Log.d(TAG, "TRY CLICK FALSE")
@@ -372,6 +412,18 @@ class FreezeAccessibilityService : AccessibilityService() {
         }
 
         return false
+    }
+
+    private fun onDialogConfirmed() {
+        mainHandler.removeCallbacksAndMessages(TOKEN_WATCHDOG)
+        stoppedCount++
+        currentPackage?.let { pkg ->
+            val appName = RunningPackageHelper.getApplicationLabel(this, pkg)
+            HistoryHelper.addHistory(this, appName, pkg)
+            FreezeStatusObserver.notifyPackageFrozen(pkg)
+        }
+        isWaitingForNext = true
+        goBackAndContinue()
     }
 
     private fun handleAppInfo(root: AccessibilityNodeInfo): Boolean {
@@ -397,6 +449,7 @@ class FreezeAccessibilityService : AccessibilityService() {
                     } else {
                         Log.d(TAG, "Main button disabled, skipping $currentPackage")
                         mainHandler.removeCallbacksAndMessages(TOKEN_WATCHDOG)
+                        skippedCount++
                         currentPackage?.let { FreezeStatusObserver.notifyPackageFrozen(it) }
                         isWaitingForNext = true
                         goBackAndContinue()
@@ -419,6 +472,7 @@ class FreezeAccessibilityService : AccessibilityService() {
                 } else {
                     Log.d(TAG, "Main button (Text) disabled, skipping $currentPackage")
                     mainHandler.removeCallbacksAndMessages(TOKEN_WATCHDOG)
+                    skippedCount++
                     currentPackage?.let { FreezeStatusObserver.notifyPackageFrozen(it) }
                     isWaitingForNext = true
                     goBackAndContinue()
@@ -447,8 +501,8 @@ class FreezeAccessibilityService : AccessibilityService() {
             Log.d(TAG, "CLICK NODE !!! TRUE")
             return true
         }
-        Log.d(TAG, "CLICK NODE LAST")
-        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Log.d(TAG, "CLICK NODE FAILED")
+        return false
     }
 
     private fun recursiveSearchClickable(

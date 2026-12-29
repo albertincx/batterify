@@ -6,6 +6,50 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object BackupHelper {
+    private const val MAX_BACKUP_BYTES = 512 * 1024
+    private const val MAX_LIST_FIELD_LENGTH = 128
+    private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
+    private val VALID_THEME_MODES = setOf(-1, 1, 2)
+
+    fun isValidPackageName(packageName: String): Boolean {
+        return packageName.length <= 255 && PACKAGE_NAME_REGEX.matches(packageName)
+    }
+
+    fun validateAndSanitizeAppListsJson(jsonString: String, allowEmpty: Boolean = true): String? {
+        if (jsonString.isBlank() || jsonString.length > MAX_BACKUP_BYTES) return null
+        return try {
+            val rawArray = JSONArray(jsonString)
+            val sanitized = JSONArray()
+            for (i in 0 until rawArray.length()) {
+                val obj = rawArray.getJSONObject(i)
+                val id = obj.getString("id").trim()
+                val name = obj.getString("name").trim()
+                if (id.isEmpty() || id.length > MAX_LIST_FIELD_LENGTH) return null
+                if (name.isEmpty() || name.length > MAX_LIST_FIELD_LENGTH) return null
+
+                val pkgArray = obj.getJSONArray("packages")
+                val cleanPkgs = JSONArray()
+                val seen = mutableSetOf<String>()
+                for (j in 0 until pkgArray.length()) {
+                    val pkg = pkgArray.getString(j)
+                    if (isValidPackageName(pkg) && seen.add(pkg)) {
+                        cleanPkgs.put(pkg)
+                    }
+                }
+                sanitized.put(
+                    JSONObject().apply {
+                        put("id", id)
+                        put("name", name)
+                        put("packages", cleanPkgs)
+                    }
+                )
+            }
+            if (!allowEmpty && sanitized.length() == 0) return null
+            sanitized.toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun createBackupJson(context: Context): String {
         val root = JSONObject()
@@ -56,67 +100,124 @@ object BackupHelper {
     }
 
     fun restoreBackupJson(context: Context, jsonString: String): Boolean {
+        if (jsonString.isBlank() || jsonString.length > MAX_BACKUP_BYTES) return false
         return try {
             val root = JSONObject(jsonString)
+            if (!root.has("batterify_prefs") && !root.has("settings") && !root.has("tab_filters")) {
+                return false
+            }
 
-            // 1. Batterify prefs
+            // Phase 1: Parse and validate everything in memory before mutating any SharedPreferences
+            var parsedHiddenPackages: Set<String>? = null
+            var parsedMarkedPackages: Set<String>? = null
+            var parsedShowClosedHidden: Boolean? = null
+            var parsedShowInAppListsButton: Boolean? = null
+            var parsedAppListsJson: String? = null
+
             if (root.has("batterify_prefs")) {
                 val batterifyObj = root.getJSONObject("batterify_prefs")
-                val bEdit = context.getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE).edit()
 
                 val hiddenArray = batterifyObj.optJSONArray("hidden_packages")
                 if (hiddenArray != null) {
                     val hiddenSet = mutableSetOf<String>()
                     for (i in 0 until hiddenArray.length()) {
-                        hiddenSet.add(hiddenArray.getString(i))
+                        val pkg = hiddenArray.getString(i)
+                        if (isValidPackageName(pkg)) hiddenSet.add(pkg)
                     }
-                    bEdit.putStringSet("hidden_packages", hiddenSet)
+                    parsedHiddenPackages = hiddenSet
                 }
 
                 val markedArray = batterifyObj.optJSONArray("hidden_marked_packages")
                 if (markedArray != null) {
                     val markedSet = mutableSetOf<String>()
                     for (i in 0 until markedArray.length()) {
-                        markedSet.add(markedArray.getString(i))
+                        val pkg = markedArray.getString(i)
+                        if (isValidPackageName(pkg)) markedSet.add(pkg)
                     }
-                    bEdit.putStringSet("hidden_marked_packages", markedSet)
+                    parsedMarkedPackages = markedSet
                 }
 
                 if (batterifyObj.has("show_closed_hidden")) {
-                    bEdit.putBoolean("show_closed_hidden", batterifyObj.getBoolean("show_closed_hidden"))
+                    parsedShowClosedHidden = batterifyObj.getBoolean("show_closed_hidden")
                 }
                 if (batterifyObj.has("show_in_app_lists_button")) {
-                    bEdit.putBoolean("show_in_app_lists_button", batterifyObj.getBoolean("show_in_app_lists_button"))
+                    parsedShowInAppListsButton = batterifyObj.getBoolean("show_in_app_lists_button")
                 }
                 if (batterifyObj.has("custom_app_lists")) {
                     val appListsArray = batterifyObj.getJSONArray("custom_app_lists")
-                    bEdit.putString("custom_app_lists", appListsArray.toString())
+                    parsedAppListsJson = validateAndSanitizeAppListsJson(appListsArray.toString(), allowEmpty = true)
+                        ?: return false
                 }
-                bEdit.apply()
             }
 
-            // 2. Settings
+            var parsedTurnOffScreen: Boolean? = null
+            var parsedUseShizuku: Boolean? = null
+            var parsedThemeMode: Int? = null
+            var parsedLastActionTime: Int? = null
+            var parsedReturnTime: Int? = null
+            var parsedNextTime: Int? = null
+
             if (root.has("settings")) {
                 val settingsObj = root.getJSONObject("settings")
-                val settingsEditor = context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
-                if (settingsObj.has("turn_off_screen")) settingsEditor.putBoolean("turn_off_screen", settingsObj.getBoolean("turn_off_screen"))
-                if (settingsObj.has("use_shizuku")) settingsEditor.putBoolean("use_shizuku", settingsObj.getBoolean("use_shizuku"))
-                if (settingsObj.has("theme_mode")) settingsEditor.putInt("theme_mode", settingsObj.getInt("theme_mode"))
-                if (settingsObj.has("last_action_time")) settingsEditor.putInt("last_action_time", settingsObj.getInt("last_action_time"))
-                if (settingsObj.has("return_time")) settingsEditor.putInt("return_time", settingsObj.getInt("return_time"))
-                if (settingsObj.has("next_time")) settingsEditor.putInt("next_time", settingsObj.getInt("next_time"))
-                settingsEditor.apply()
+                if (settingsObj.has("turn_off_screen")) parsedTurnOffScreen = settingsObj.getBoolean("turn_off_screen")
+                if (settingsObj.has("use_shizuku")) parsedUseShizuku = settingsObj.getBoolean("use_shizuku")
+                if (settingsObj.has("theme_mode")) {
+                    val mode = settingsObj.getInt("theme_mode")
+                    if (mode in VALID_THEME_MODES) parsedThemeMode = mode
+                }
+                if (settingsObj.has("last_action_time")) {
+                    parsedLastActionTime = settingsObj.getInt("last_action_time").coerceIn(50, 10000)
+                }
+                if (settingsObj.has("return_time")) {
+                    parsedReturnTime = settingsObj.getInt("return_time").coerceIn(50, 10000)
+                }
+                if (settingsObj.has("next_time")) {
+                    parsedNextTime = settingsObj.getInt("next_time").coerceIn(50, 10000)
+                }
             }
 
-            // 3. Tab filters
+            val parsedFilters = mutableMapOf<String, Any>()
+            var hasTabFilters = false
             if (root.has("tab_filters")) {
+                hasTabFilters = true
                 val filtersObj = root.getJSONObject("tab_filters")
-                val filterEditor = context.getSharedPreferences("tab_filters", Context.MODE_PRIVATE).edit()
                 filtersObj.keys().forEach { key ->
                     val value = filtersObj.get(key)
                     when (value) {
+                        is Boolean -> parsedFilters[key] = value
+                        is String -> parsedFilters[key] = value
+                    }
+                }
+            }
+
+            // Phase 2: Apply validated changes atomically per preference file
+            if (root.has("batterify_prefs")) {
+                val bEdit = context.getSharedPreferences("batterify_prefs", Context.MODE_PRIVATE).edit()
+                parsedHiddenPackages?.let { bEdit.putStringSet("hidden_packages", it) }
+                parsedMarkedPackages?.let { bEdit.putStringSet("hidden_marked_packages", it) }
+                parsedShowClosedHidden?.let { bEdit.putBoolean("show_closed_hidden", it) }
+                parsedShowInAppListsButton?.let { bEdit.putBoolean("show_in_app_lists_button", it) }
+                parsedAppListsJson?.let { bEdit.putString("custom_app_lists", it) }
+                bEdit.apply()
+            }
+
+            if (root.has("settings")) {
+                val settingsEditor = context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+                parsedTurnOffScreen?.let { settingsEditor.putBoolean("turn_off_screen", it) }
+                parsedUseShizuku?.let { settingsEditor.putBoolean("use_shizuku", it) }
+                parsedThemeMode?.let { settingsEditor.putInt("theme_mode", it) }
+                parsedLastActionTime?.let { settingsEditor.putInt("last_action_time", it) }
+                parsedReturnTime?.let { settingsEditor.putInt("return_time", it) }
+                parsedNextTime?.let { settingsEditor.putInt("next_time", it) }
+                settingsEditor.apply()
+            }
+
+            if (hasTabFilters) {
+                val filterEditor = context.getSharedPreferences("tab_filters", Context.MODE_PRIVATE).edit()
+                parsedFilters.forEach { (key, value) ->
+                    when (value) {
                         is Boolean -> filterEditor.putBoolean(key, value)
-                        else -> filterEditor.putString(key, value.toString())
+                        is String -> filterEditor.putString(key, value)
                     }
                 }
                 filterEditor.apply()
@@ -314,25 +415,24 @@ object BackupHelper {
             return false
         }
 
+        // Only auto-restore from trusted, user-authorized (SAF) or app-private storage.
+        // Public shared directories (/sdcard/Download, MediaStore) are not trusted for silent auto-restore
+        // and must be imported explicitly by the user via the file picker.
+
         // 0. Try SAF persisted folder URI first
         val safUri = getPersistedUri(context)
         if (safUri != null) {
             try {
-                val pickedDir = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, safUri)
-                val targetFile = pickedDir?.findFile("batterify_app_lists.json") ?: pickedDir?.findFile("batterify_auto_backup.json")
+                val pickedDir = DocumentFile.fromTreeUri(context, safUri)
+                val targetFile = pickedDir?.findFile("batterify_app_lists.json")
+                    ?: pickedDir?.findFile("batterify_auto_backup.json")
                 targetFile?.uri?.let { uri ->
                     val fileName = targetFile.name ?: ""
                     context.contentResolver.openInputStream(uri)?.use { inStream ->
                         val content = inStream.bufferedReader(Charsets.UTF_8).readText()
-                        if (content.isNotEmpty()) {
-                            if (fileName == "batterify_app_lists.json") {
-                                prefs.edit().putString("custom_app_lists", content).commit()
-                                android.util.Log.d("BackupHelper", "Restored app lists from SAF folder")
-                                return true
-                            } else if (restoreBackupJson(context, content)) {
-                                android.util.Log.d("BackupHelper", "Restored backup from SAF folder")
-                                return true
-                            }
+                        if (applyValidatedRestore(context, prefs, fileName, content)) {
+                            android.util.Log.d("BackupHelper", "Restored $fileName from SAF folder")
+                            return true
                         }
                     }
                 }
@@ -341,79 +441,42 @@ object BackupHelper {
             }
         }
 
-        // 1. Direct File Reading from Candidate Directories
-        val fileNames = listOf("batterify_app_lists.json", "batterify_auto_backup.json")
-        val dirs = listOf(
-            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
-            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
-            java.io.File("/sdcard/Download"),
-            java.io.File("/sdcard/Documents"),
-            java.io.File("/sdcard"),
-            context.getExternalFilesDir(null)
-        )
-
-        for (fileName in fileNames) {
-            for (dir in dirs) {
-                if (dir != null && dir.exists()) {
-                    val file = java.io.File(dir, fileName)
-                    if (file.exists() && file.length() > 0) {
-                        try {
-                            val content = file.readText(Charsets.UTF_8)
-                            if (content.isNotEmpty()) {
-                                if (fileName == "batterify_app_lists.json") {
-                                    prefs.edit().putString("custom_app_lists", content).commit()
-                                    android.util.Log.d("BackupHelper", "Successfully auto-restored $fileName from ${file.absolutePath}")
-                                    return true
-                                } else if (restoreBackupJson(context, content)) {
-                                    android.util.Log.d("BackupHelper", "Successfully auto-restored $fileName from ${file.absolutePath}")
-                                    return true
-                                }
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+        // 1. App-private external files directory
+        val appPrivateDir = context.getExternalFilesDir(null)
+        if (appPrivateDir != null && appPrivateDir.exists()) {
+            val fileNames = listOf("batterify_app_lists.json", "batterify_auto_backup.json")
+            for (fileName in fileNames) {
+                val file = java.io.File(appPrivateDir, fileName)
+                if (file.exists() && file.length() in 1..MAX_BACKUP_BYTES) {
+                    try {
+                        val content = file.readText(Charsets.UTF_8)
+                        if (applyValidatedRestore(context, prefs, fileName, content)) {
+                            android.util.Log.d("BackupHelper", "Successfully auto-restored $fileName from app storage")
+                            return true
                         }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
                     }
                 }
-            }
-        }
-
-        // 2. MediaStore API (Android 10+)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            try {
-                val resolver = context.contentResolver
-                val contentUri = android.provider.MediaStore.Files.getContentUri("external")
-                val projection = arrayOf(android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
-
-                resolver.query(contentUri, projection, null, null, null)?.use { cursor ->
-                    val idColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns._ID)
-                    val nameColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
-
-                    while (cursor.moveToNext()) {
-                        val name = cursor.getString(nameColumn)
-                        if (name == "batterify_app_lists.json" || name == "batterify_auto_backup.json") {
-                            val id = cursor.getLong(idColumn)
-                            val uri = android.content.ContentUris.withAppendedId(contentUri, id)
-                            resolver.openInputStream(uri)?.use { inStream ->
-                                val content = inStream.bufferedReader(Charsets.UTF_8).readText()
-                                if (content.isNotEmpty()) {
-                                    if (name == "batterify_app_lists.json") {
-                                        prefs.edit().putString("custom_app_lists", content).commit()
-                                        android.util.Log.d("BackupHelper", "Successfully auto-restored $name via MediaStore")
-                                        return true
-                                    } else if (restoreBackupJson(context, content)) {
-                                        android.util.Log.d("BackupHelper", "Successfully auto-restored $name via MediaStore")
-                                        return true
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
 
         return false
+    }
+
+    private fun applyValidatedRestore(
+        context: Context,
+        prefs: android.content.SharedPreferences,
+        fileName: String,
+        content: String
+    ): Boolean {
+        if (content.isBlank() || content.length > MAX_BACKUP_BYTES) return false
+        return if (fileName == "batterify_app_lists.json") {
+            val sanitized = validateAndSanitizeAppListsJson(content, allowEmpty = false) ?: return false
+            prefs.edit().putString("custom_app_lists", sanitized).commit()
+            true
+        } else {
+            restoreBackupJson(context, content)
+        }
     }
 }

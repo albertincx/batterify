@@ -67,7 +67,7 @@ class RunningPackageHelper {
                         ?.take(50) ?: emptyList()
                     
                     mostRecentStats.forEach { usageStat ->
-                        if (!isSystemPackage(usageStat.packageName, context.packageName)) {
+                        if (!isSystemPackage(context, usageStat.packageName)) {
                             val isFrozen = isPackageStopped(context, usageStat.packageName)
                             val isHidden = hiddenPackages.contains(usageStat.packageName)
                             runningPackages.add(
@@ -109,26 +109,31 @@ class RunningPackageHelper {
             val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val appProcesses = activityManager.runningAppProcesses
             appProcesses?.forEach { processInfo ->
-                val packageName = processInfo.processName
-                // Filter out system processes
-                if (!isSystemPackage(packageName, context.packageName)) {
-                    // Only add if not already in the list from usage stats
-                    if (!runningPackages.any { it.packageName == packageName }) {
-                        val isFrozen = isPackageStopped(context, packageName)
-                        val isHidden = hiddenPackages.contains(packageName)
-                        runningPackages.add(
-                            RunningPackage(
-                                packageName = packageName,
-                                processName = packageName,
-                                processId = processInfo.pid,
-                                appName = getApplicationLabel(context, packageName),
-                                isVisible = true,
-                                isSelected = !isFrozen && isHidden && hiddenMarkedPackages.contains(packageName),
-                                isFrozen = isFrozen,
-                                frozenTimestamp = if (isFrozen) 1L else 0L,
-                                isHidden = isHidden
+                val packageNames = processInfo.pkgList
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: arrayOf(processInfo.processName.substringBefore(':'))
+
+                packageNames.forEach { packageName ->
+                    // Filter out system processes
+                    if (!isSystemPackage(context, packageName)) {
+                        // Only add if not already in the list from usage stats
+                        if (!runningPackages.any { it.packageName == packageName }) {
+                            val isFrozen = isPackageStopped(context, packageName)
+                            val isHidden = hiddenPackages.contains(packageName)
+                            runningPackages.add(
+                                RunningPackage(
+                                    packageName = packageName,
+                                    processName = processInfo.processName,
+                                    processId = processInfo.pid,
+                                    appName = getApplicationLabel(context, packageName),
+                                    isVisible = true,
+                                    isSelected = !isFrozen && isHidden && hiddenMarkedPackages.contains(packageName),
+                                    isFrozen = isFrozen,
+                                    frozenTimestamp = if (isFrozen) 1L else 0L,
+                                    isHidden = isHidden
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -147,16 +152,50 @@ class RunningPackageHelper {
                 })
         }
 
-        private fun isSystemPackage(packageName: String, myPackageName: String): Boolean {
+        private val CRITICAL_GOOGLE_PREFIXES = listOf(
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.google.android.webview",
+            "com.google.android.permissioncontroller",
+            "com.google.android.packageinstaller",
+            "com.google.android.ext.",
+            "com.google.android.providers.",
+            "com.google.android.networkstack",
+            "com.google.android.inputmethod.",
+            "com.google.android.overlay.",
+            "com.google.android.configupdater",
+            "com.google.android.captiveportallogin",
+            "com.google.android.modulemetadata",
+            "com.google.android.partnersetup",
+            "com.google.android.setupwizard",
+            "com.google.android.tts"
+        )
+
+        private fun isSystemPackage(context: Context, packageName: String): Boolean {
+            if (packageName == context.packageName) {
+                return true
+            }
             if (packageName.startsWith("com.android.chrome")) {
                 return false
             }
-            return packageName.startsWith("com11.android")
-                    || packageName.startsWith("com11.google.android")
-                    || packageName.startsWith("android123")
-                    || packageName == myPackageName
-                    || packageName.startsWith("system:")
-                    || packageName.startsWith("com.miui")
+            if (packageName == "android"
+                || packageName.startsWith("android.")
+                || packageName.startsWith("system:")
+                || packageName.startsWith("com.android.")
+                || packageName.startsWith("com.miui")
+                || CRITICAL_GOOGLE_PREFIXES.any { packageName == it || packageName.startsWith(it) }
+            ) {
+                return true
+            }
+            return try {
+                val ai = context.packageManager.getApplicationInfo(packageName, 0)
+                val isPersistent = (ai.flags and android.content.pm.ApplicationInfo.FLAG_PERSISTENT) != 0
+                val isSystem = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                val isUpdatedSystem = (ai.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                isPersistent || (isSystem && !isUpdatedSystem)
+            } catch (_: Exception) {
+                false
+            }
         }
         
         fun isPackageInstalled(context: Context, packageName: String): Boolean {
